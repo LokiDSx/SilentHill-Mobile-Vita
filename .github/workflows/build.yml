@@ -1,0 +1,61 @@
+name: Build launcher
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher
+      - name: Build
+        working-directory: launcher
+        run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item launcher/target/release/orphan-launcher.exe dist/OrphanLauncher.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrphanLauncher-windows
+          path: dist/OrphanLauncher.exe
+      - name: Publish latest build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          prerelease: true
+          body: |
+            Automatic build of the newest code. Download **OrphanLauncher.exe**, run it, and drop your own `.jar` onto it.
+            Unofficial fan project — not made by or affiliated with Konami. No game data is included.
+          files: dist/OrphanLauncher.exe
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/OrphanLauncher.exe
+
+  linux-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher
+      - name: Build (development build, no sound output)
+        working-directory: launcher
+        run: cargo build

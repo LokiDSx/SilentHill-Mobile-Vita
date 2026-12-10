@@ -1,0 +1,34 @@
+# build output
+launcher/target/
+engine/*.elf
+engine/*.o
+engine/src/*.o
+engine/PARAM.SFO
+engine/EBOOT.PBP
+engine/sh_pc
+engine/sh_asan
+
+# game data and anything made from it: never commit
+*.jar
+chunks/
+**/sh/lan/
+*.lan
+font.bin
+!launcher/assets/font.bin
+title.png
+konami.png
+wordmark.png
+save.dat
+settings.dat
+log.txt
+engine/ICON0.PNG
+engine/PIC1.PNG
+engine/art/
+PSP/
+
+# editors / OS
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
