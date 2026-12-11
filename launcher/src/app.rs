@@ -1,6 +1,6 @@
 //! The launcher window: import a .jar, play on PC, or install to a PSP.
 use crate::data::{self, Jar};
-use crate::engine::{self, Engine, Pad};
+use crate::engine::{self, Engine, Game, Pad};
 use crate::fx::{self, Fx};
 use crate::synth::Sfx;
 use crate::audio::Audio;
@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-enum Done { Imported(Jar), Prepared(PathBuf), Installed(PathBuf) }
+enum Done { Imported(Jar), Prepared(Game, PathBuf), Installed(PathBuf) }
 type Job = Arc<Mutex<Option<Result<Done, String>>>>;
 
 #[derive(PartialEq, Clone, Copy)]
@@ -23,7 +23,9 @@ pub struct Options { pub jar: Option<PathBuf>, pub screenshot: Option<(PathBuf, 
 pub struct App {
     fx: Fx,
     audio: Audio,
-    jar: Option<Arc<Jar>>,
+    jars: [Option<Arc<Jar>>; 2],
+    sel: Game,
+    last_played: Option<Game>,
     cover: Option<(String, Arc<DynamicImage>)>,
     targets: Vec<PathBuf>,
     target: Option<PathBuf>,
@@ -33,8 +35,10 @@ pub struct App {
     job: Option<(Job, &'static str)>,
     screen: Screen,
     trans_t: f64,
-    engine: Option<Engine>,
-    game_dir: Option<PathBuf>,
+    engines: [Option<Engine>; 2],
+    game_dirs: [Option<PathBuf>; 2],
+    playing: Game,
+    exit_t: Option<f64>,
     game_tex: Option<egui::TextureHandle>,
     held_prev: u32,
     clock: Instant,
@@ -57,18 +61,22 @@ impl App {
         let mut app = App {
             fx: Fx::new(ctx),
             audio: Audio::start(),
-            jar: None,
+            jars: [None, None],
+            sel: Game::Orphan,
+            last_played: None,
             cover: None,
             target: targets.first().cloned(),
             targets,
-            status: "Tuning in…  drop your Silent Hill: Orphan .jar to begin.".into(),
+            status: "Tuning in…  drop your Silent Hill .jar (Orphan or The Escape) to begin.".into(),
             tone: Tone::Info,
             status_t: 0.0,
             job: None,
             screen: Screen::Main,
             trans_t: 0.0,
-            engine: None,
-            game_dir: None,
+            engines: [None, None],
+            game_dirs: [None, None],
+            playing: Game::Orphan,
+            exit_t: None,
             game_tex: None,
             held_prev: 0,
             clock: Instant::now(),
@@ -85,6 +93,13 @@ impl App {
         if let Some(c) = opt.cover.and_then(|p| image::open(&p).ok().map(|i| (p, i))) {
             app.cover = Some((c.0.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), Arc::new(c.1)));
         }
+        // games imported before are listed again
+        for g in [Game::Escape, Game::Orphan] {
+            if let Some(p) = data::remembered(g) {
+                if let Ok(j) = Jar::open(&p) { if j.game == g { app.jars[g.idx()] = Some(Arc::new(j)); app.sel = g; } }
+            }
+        }
+        if app.jars.iter().any(|j| j.is_some()) { app.say("Your games are waiting. Pick one above, or drop another .jar.", Tone::Info); }
         if let Some(p) = opt.jar {
             match Jar::open(&p) { Ok(j) => app.imported(j), Err(e) => app.say(&e, Tone::Bad) }
         }
@@ -94,9 +109,11 @@ impl App {
     fn say(&mut self, s: &str, tone: Tone) { self.status = s.to_string(); self.tone = tone; self.status_t = 0.0; }
 
     fn imported(&mut self, j: Jar) {
-        let name = j.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        self.jar = Some(Arc::new(j));
-        self.say(&format!("{name} — the town remembers you. Choose how to enter."), Tone::Good);
+        let g = j.game;
+        data::remember(g, &j.path);
+        self.jars[g.idx()] = Some(Arc::new(j));
+        self.sel = g;
+        self.say(&format!("{} — the town remembers you. Choose how to enter.", g.title()), Tone::Good);
     }
 
     fn run_job(&mut self, what: &'static str, f: impl FnOnce() -> Result<Done, String> + Send + 'static) {
@@ -113,8 +130,9 @@ impl App {
         self.job = None;
         match r {
             Ok(Done::Imported(j)) => { self.audio.sfx(Sfx::Success); self.imported(j); }
-            Ok(Done::Prepared(dir)) => {
-                self.game_dir = Some(dir);
+            Ok(Done::Prepared(g, dir)) => {
+                self.game_dirs[g.idx()] = Some(dir);
+                self.playing = g;
                 self.audio.sfx(Sfx::Siren);
                 self.audio.set_static(0.55);
                 self.screen = Screen::Transition; self.trans_t = 0.0;
@@ -135,7 +153,7 @@ impl App {
 
     fn pick_jar(&mut self) {
         #[cfg(windows)]
-        if let Some(p) = rfd::FileDialog::new().add_filter("Silent Hill: Orphan (.jar)", &["jar"]).set_title("Choose your .jar").pick_file() {
+        if let Some(p) = rfd::FileDialog::new().add_filter("Silent Hill: Orphan or The Escape (.jar)", &["jar"]).set_title("Choose your .jar").pick_file() {
             self.import_path(p);
         }
         #[cfg(not(windows))]
@@ -160,9 +178,13 @@ impl App {
         }
     }
 
+    fn jar(&self) -> Option<Arc<Jar>> { self.jars[self.sel.idx()].clone() }
+
     fn play(&mut self) {
-        let Some(jar) = self.jar.clone() else { self.audio.sfx(Sfx::Error); self.say("First, bring the .jar.", Tone::Bad); return };
-        if self.engine.is_some() {
+        let Some(jar) = self.jar() else { self.audio.sfx(Sfx::Error); self.say("First, bring the .jar.", Tone::Bad); return };
+        let g = self.sel;
+        if self.engines[g.idx()].is_some() {
+            self.playing = g;
             self.audio.sfx(Sfx::Siren); self.audio.set_static(0.55);
             self.screen = Screen::Transition; self.trans_t = 0.0;
             return;
@@ -170,14 +192,14 @@ impl App {
         let cover = self.cover.as_ref().map(|c| c.1.clone());
         self.say("Preparing the town…", Tone::Info);
         self.run_job("play", move || {
-            let dir = data::pc_data_dir();
+            let dir = data::pc_data_dir(g);
             jar.build_data(&dir, cover.as_deref())?;
-            Ok(Done::Prepared(dir))
+            Ok(Done::Prepared(g, dir))
         });
     }
 
     fn install(&mut self) {
-        let Some(jar) = self.jar.clone() else { self.audio.sfx(Sfx::Error); self.say("First, bring the .jar.", Tone::Bad); return };
+        let Some(jar) = self.jar() else { self.audio.sfx(Sfx::Error); self.say("First, bring the .jar.", Tone::Bad); return };
         if self.target.is_none() { self.pick_target(); }
         let Some(root) = self.target.clone() else { self.audio.sfx(Sfx::Error); self.say("Connect your PSP (USB mode) or choose a folder.", Tone::Bad); return };
         let cover = self.cover.as_ref().map(|c| c.1.clone());
@@ -277,9 +299,30 @@ impl App {
         let flick = ((t * 3.1).sin() * (t * 7.7).sin()).abs();
         let drop = if (t * 0.9).fract() > 0.97 { 0.35 } else { 1.0 };
         let gx = if (t * 2.3).fract() > 0.9 { (t * 91.0).sin() * 5.0 } else { 2.5 };
-        self.spaced(&p, pos2(r.center().x + gx, ty + 2.0), "ORPHAN", 84.0, 18.0, fx::BLOOD.gamma_multiply(0.55 + 0.3 * flick));
-        self.spaced(&p, pos2(r.center().x, ty), "ORPHAN", 84.0, 18.0, fx::INK.gamma_multiply(drop * (0.82 + 0.18 * flick)));
-        self.spaced(&p, pos2(r.center().x, ty + 58.0), "UNOFFICIAL  PC  &  PSP  PORT  OF  SILENT HILL: ORPHAN  (2007)", 12.0, 1.5, fx::DIM);
+        let (big, size, sp, sub) = match self.sel {
+            Game::Orphan => ("ORPHAN", 84.0, 18.0, "UNOFFICIAL  PC  &  PSP  PORT  OF  SILENT HILL: ORPHAN  (2007)"),
+            Game::Escape => ("THE ESCAPE", 70.0, 10.0, "UNOFFICIAL  PC  &  PSP  PORT  OF  SILENT HILL: THE ESCAPE  (MOBILE)"),
+        };
+        self.spaced(&p, pos2(r.center().x + gx, ty + 2.0), big, size, sp, fx::BLOOD.gamma_multiply(0.55 + 0.3 * flick));
+        self.spaced(&p, pos2(r.center().x, ty), big, size, sp, fx::INK.gamma_multiply(drop * (0.82 + 0.18 * flick)));
+        self.spaced(&p, pos2(r.center().x, ty + 58.0), sub, 12.0, 1.5, fx::DIM);
+        // game tabs
+        let tabs = [(Game::Orphan, "ORPHAN"), (Game::Escape, "THE ESCAPE")];
+        let tw = 150.0;
+        for (k, (g, name)) in tabs.iter().enumerate() {
+            let c = pos2(r.center().x + (k as f32 - 0.5) * (tw + 20.0), r.top() + 22.0);
+            let tr = Rect::from_center_size(c, vec2(tw, 26.0));
+            let id = Id::unique(("tab", k));
+            let resp = ui.interact(tr, id, Sense::click());
+            let on = self.sel == *g;
+            let have = self.jars[g.idx()].is_some();
+            if resp.hovered() && self.hovered != Some(id) { self.hovered = Some(id); self.audio.sfx(Sfx::Hover); }
+            if !resp.hovered() && self.hovered == Some(id) { self.hovered = None; }
+            let col = if on { fx::BLOOD_HI } else if resp.hovered() { fx::INK } else { fx::DIM };
+            p.text(c, Align2::CENTER_CENTER, if have { name.to_string() } else { format!("{name}  ·  no .jar") }, FontId::proportional(13.0), col);
+            if on { p.line_segment([pos2(tr.left() + 20.0, tr.bottom()), pos2(tr.right() - 20.0, tr.bottom())], Stroke::new(1.5, fx::BLOOD)); }
+            if resp.clicked() && !on && self.job.is_none() { self.audio.sfx(Sfx::Click); self.sel = *g; self.say(&format!("{}{}", g.title(), if have { " — choose how to enter." } else { ": drop its .jar here." }), Tone::Info); }
+        }
         p.line_segment([pos2(r.center().x - 170.0, ty + 76.0), pos2(r.center().x + 170.0, ty + 76.0)], Stroke::new(1.0, fx::BLOOD.gamma_multiply(0.8)));
 
         // plates
@@ -304,16 +347,23 @@ impl App {
         };
         dash(zone.left_top(), zone.right_top()); dash(zone.right_top(), zone.right_bottom());
         dash(zone.right_bottom(), zone.left_bottom()); dash(zone.left_bottom(), zone.left_top());
-        if let Some(j) = &self.jar {
+        if let Some(j) = self.jar() {
             let name = j.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let i = &j.info;
             let c = zone.center();
             p.text(pos2(c.x, zone.top() + 26.0), Align2::CENTER_CENTER, &name, FontId::proportional(16.0), fx::INK);
-            let lines = [
-                format!("{} rooms   ·   {} scripts", i.rooms, i.scripts),
-                format!("{} pictures   ·   {} sound cues", i.images, i.sounds),
-                format!("text: {}", if i.english { "English" } else { "no English file found (original text will be shown)" }),
-            ];
+            let lines = match j.game {
+                Game::Orphan => [
+                    format!("{} rooms   ·   {} scripts", i.rooms, i.scripts),
+                    format!("{} pictures   ·   {} sound cues", i.images, i.sounds),
+                    format!("text: {}", if i.english { "English" } else { "no English file found (original text will be shown)" }),
+                ],
+                Game::Escape => [
+                    format!("{} mazes   ·   {} classes of game code", i.levels, i.classes),
+                    format!("{} pictures   ·   {} music track", i.images, i.sounds),
+                    "text: English   ·   shop items free".to_string(),
+                ],
+            };
             for (k, l) in lines.iter().enumerate() {
                 p.text(pos2(c.x, zone.top() + 62.0 + k as f32 * 22.0), Align2::CENTER_CENTER, l, FontId::proportional(13.5), fx::DIM);
             }
@@ -329,11 +379,11 @@ impl App {
         // II. ENTER
         self.plate(&p, right, 0.0);
         p.text(right.left_top() + vec2(24.0, 22.0), Align2::LEFT_TOP, "II.   ENTER", FontId::proportional(15.0), fx::BLOOD_HI);
-        let have = self.jar.is_some() && self.job.is_none();
+        let have = self.jar().is_some() && self.job.is_none();
         let bw = right.width() - 48.0;
         let b1 = Rect::from_min_size(right.left_top() + vec2(24.0, 52.0), vec2(bw, 62.0));
         let b2 = Rect::from_min_size(b1.left_bottom() + vec2(0.0, 14.0), vec2(bw, 62.0));
-        let resume = self.engine.is_some();
+        let resume = self.engines[self.sel.idx()].is_some();
         if self.button(ui, &p, b1, "play", if resume { "RETURN" } else { "PLAY ON PC" }, if resume { "back to where you were" } else { "in this window" }, have, t) { self.play(); }
         let tname = self.target.as_ref().map(|t| t.display().to_string()).unwrap_or_else(|| "no PSP found".into());
         if self.button(ui, &p, b2, "install", "INSTALL TO PSP", &format!("memory stick: {tname}"), have, t) { self.install(); }
@@ -372,7 +422,16 @@ impl App {
     }
 
     fn help(&self, p: &egui::Painter, r: Rect) {
-        let rows = [
+        let game = if self.screen == Screen::Playing { self.playing } else { self.sel };
+        let escape = [
+            ("Arrow keys / left stick", "move  (menus: left / right)"),
+            ("Enter, Space or Z  (A)", "use item / OK  (PSP X)"),
+            ("Backspace or X  (B)", "back, right on-screen button  (PSP O)"),
+            ("Esc  (Start)", "menu, shop, left on-screen button"),
+            ("Tab  (Back)", "turn the view sideways"),
+            ("F11 / F10", "fullscreen / back to launcher"),
+        ];
+        let orphan = [
             ("Arrow keys / left stick", "move the cursor"),
             ("Enter, Space or Z  (A)", "act / continue  (PSP X)"),
             ("Backspace or X  (B)", "back / cancel  (PSP O)"),
@@ -384,7 +443,8 @@ impl App {
             ("Tab  (Back)", "screen size"),
             ("F11 / F10", "fullscreen / back to launcher"),
         ];
-        let w = 520.0; let h = 52.0 + rows.len() as f32 * 24.0;
+        let rows: &[(&str, &str)] = if game == Game::Escape { &escape } else { &orphan };
+        let w = 560.0; let h = 52.0 + rows.len() as f32 * 24.0;
         let b = Rect::from_center_size(r.center(), vec2(w, h));
         p.rect_filled(b, 3.0, Color32::from_black_alpha(225));
         p.rect_stroke(b, 3.0, Stroke::new(1.0, fx::BLOOD), StrokeKind::Outside);
@@ -450,7 +510,7 @@ impl App {
         p.rect_filled(r, 0.0, Color32::BLACK);
         let pad = self.pad(ui);
         let ms = self.clock.elapsed().as_millis() as u32;
-        let Some(eng) = self.engine.as_mut() else { return };
+        let Some(eng) = self.engines[self.playing.idx()].as_mut() else { return };
         let rgba = eng.frame(&pad, ms);
         let img = egui::ColorImage::from_rgba_unmultiplied([engine::W, engine::H], rgba);
         match &mut self.game_tex {
@@ -472,12 +532,17 @@ impl App {
     }
 
     fn enter_game(&mut self, t: f64) {
-        if self.engine.is_none() {
-            let Some(dir) = self.game_dir.clone() else { return };
-            match Engine::start(&dir) {
-                Ok(e) => self.engine = Some(e),
+        let g = self.playing;
+        let Some(dir) = self.game_dirs[g.idx()].clone() else { self.screen = Screen::Main; return };
+        if self.engines[g.idx()].is_none() {
+            match Engine::start(g, &dir) {
+                Ok(e) => self.engines[g.idx()] = Some(e),
                 Err(e) => { self.audio.sfx(Sfx::Error); self.say(&e, Tone::Bad); self.screen = Screen::Main; return; }
             }
+        }
+        if self.last_played != Some(g) {
+            if let Some(e) = self.engines[g.idx()].as_mut() { e.resume(&dir); }
+            self.last_played = Some(g);
         }
         self.screen = Screen::Playing;
         self.play_since = t;
@@ -515,7 +580,18 @@ impl eframe::App for App {
         if self.screen == Screen::Playing && ctx.input(|i| i.key_pressed(Key::F10)) {
             self.screen = Screen::Main; self.audio.set_game(false); self.say("You stepped out of the fog. Choose RETURN to go back.", Tone::Info);
         }
-        if self.autoplay && self.jar.is_some() && self.screen == Screen::Main && self.job.is_none() && self.engine.is_none() && self.game_dir.is_none() {
+        if self.screen == Screen::Playing && self.engines[self.playing.idx()].as_ref().map(|e| e.finished()).unwrap_or(false) {
+            // The Escape's Exit item: show its goodbye for a moment, then back to the launcher
+            let since = *self.exit_t.get_or_insert(now);
+            if now - since > 2.0 {
+                self.exit_t = None;
+                if let Some(e) = self.engines[self.playing.idx()].take() { e.shutdown(); }
+                self.last_played = None;
+                self.screen = Screen::Main; self.audio.set_game(false);
+                self.say("You escaped. For now.", Tone::Info);
+            }
+        }
+        if self.autoplay && self.jar().is_some() && self.screen == Screen::Main && self.job.is_none() && self.engines[self.sel.idx()].is_none() && self.game_dirs[self.sel.idx()].is_none() {
             self.autoplay = false; self.play();
         }
 

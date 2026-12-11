@@ -1,0 +1,12 @@
+CC = gcc -m32
+CFLAGS = -O1 -g -w -I. -I../recomp -I../recomp/gen
+GEN = $(wildcard ../recomp/gen/sh_code*.c) ../recomp/gen/sh_table.c
+HOST = rt.c hle.c jni.c gles.c tri.c be_soft.c plat.c texts.c app.c snd.c snd_table.c ui.c ui2d.c main_pc.c
+OBJ_GEN = $(patsubst ../recomp/gen/%.c,obj/%.o,$(GEN))
+OBJ_HOST = $(patsubst %.c,obj/%.o,$(HOST))
+sh_pc: $(OBJ_GEN) $(OBJ_HOST)
+	$(CC) -o $@ $^ -lm
+obj/%.o: ../recomp/gen/%.c ../recomp/rt.h
+	@mkdir -p obj; $(CC) $(CFLAGS) -c $< -o $@
+obj/%.o: %.c *.h ../recomp/rt.h
+	@mkdir -p obj; $(CC) $(CFLAGS) -c $< -o $@

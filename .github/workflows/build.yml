@@ -39,8 +39,8 @@ jobs:
           name: Latest build
           prerelease: true
           body: |
-            Automatic build of the newest code. Download **OrphanLauncher.exe**, run it, and drop your own `.jar` onto it.
-            Unofficial fan project — not made by or affiliated with Konami. No game data is included.
+            Automatic build of the newest code. Download **OrphanLauncher.exe**, run it, and drop your own `.jar` (Silent Hill: Orphan or The Escape) onto it.
+            Unofficial fan project, not made by or affiliated with Konami or Rockstar Games. No game data is included.
           files: dist/OrphanLauncher.exe
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')

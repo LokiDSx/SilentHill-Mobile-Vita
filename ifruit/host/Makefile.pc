@@ -1,0 +1,12 @@
+# ZLIB: folder with zlib.h; ZLIB_LIB: a 32-bit zlib (libz.a) -- the recompiled code needs a 32-bit build
+ZLIB ?= /usr/include
+ZLIB_LIB ?= -lz
+
+GEN = ../recomp/gen
+SRC = rt.c hle.c jni.c hal.c sles.c stubs.c main_pc.c
+OBJ_GEN = $(patsubst $(GEN)/%.c,obj/%.o,$(wildcard $(GEN)/sh_code*.c)) obj/sh_table.o
+CFLAGS = -m32 -O1 -g -fwrapv -fno-strict-aliasing -I. -I../recomp -I$(GEN) -I$(ZLIB) -w
+ifruit_pc: $(SRC) *.h $(OBJ_GEN)
+	gcc $(CFLAGS) -o $@ $(SRC) $(OBJ_GEN) -lm $(ZLIB_LIB)
+obj/%.o: $(GEN)/%.c ../recomp/rt.h
+	@mkdir -p obj; gcc $(CFLAGS) -c $< -o $@

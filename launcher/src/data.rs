@@ -1,6 +1,7 @@
 //! Reads the user's own .jar and builds the game folder from it (the same layout as
 //! PSP/GAME/SilentHillOrphan on the memory stick). Mirrors engine/tools/make_data.py.
 use crate::{art, pbp};
+use crate::engine::Game;
 use image::DynamicImage;
 use std::collections::BTreeMap;
 use std::fs;
@@ -9,12 +10,17 @@ use std::path::{Path, PathBuf};
 
 pub struct Jar {
     pub path: PathBuf,
+    pub game: Game,
+    /// The Escape runs the whole .jar as it is (its own code in a small Java VM)
+    raw: Vec<u8>,
     files: BTreeMap<String, Vec<u8>>,
     pub info: JarInfo,
 }
 
 #[derive(Default, Clone)]
 pub struct JarInfo {
+    pub classes: usize,
+    pub levels: usize,
     pub rooms: usize,
     pub scripts: usize,
     pub images: usize,
@@ -29,8 +35,24 @@ fn has_cjk(b: &[u8]) -> bool {
 
 impl Jar {
     pub fn open(path: &Path) -> Result<Jar, String> {
-        let f = fs::File::open(path).map_err(|e| format!("can't open the file: {e}"))?;
-        let mut z = zip::ZipArchive::new(f).map_err(|_| "this isn't a .jar (zip) file".to_string())?;
+        let raw = fs::read(path).map_err(|e| format!("can't open the file: {e}"))?;
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(&raw)).map_err(|_| "this isn't a .jar (zip) file".to_string())?;
+        let names: Vec<String> = z.file_names().filter_map(|s| s.ok().map(|s| s.to_string())).collect();
+        let has = |n: &str| names.iter().any(|x| x == n);
+        if has("MainGame.class") && has("b.class") && has("1.map") && has("title0.png") {
+            // Silent Hill: The Escape
+            let mut info = JarInfo::default();
+            info.classes = names.iter().filter(|n| n.ends_with(".class")).count();
+            info.levels = names.iter().filter(|n| n.ends_with(".map")).count();
+            info.images = names.iter().filter(|n| n.ends_with(".png")).count();
+            info.sounds = names.iter().filter(|n| n.to_lowercase().ends_with(".mid")).count();
+            info.english = true;
+            let mut files = BTreeMap::new();
+            let mut t = Vec::new();
+            z.by_name("title0.png").map_err(|e| e.to_string())?.read_to_end(&mut t).map_err(|e| e.to_string())?;
+            files.insert("title0.png".to_string(), t);
+            return Ok(Jar { path: path.to_path_buf(), game: Game::Escape, raw, files, info });
+        }
         let mut files = BTreeMap::new();
         for i in 0..z.len() {
             let mut e = z.by_index(i).map_err(|e| e.to_string())?;
@@ -45,7 +67,7 @@ impl Jar {
             files.insert(name, buf);
         }
         if !files.contains_key("chunks/0.bin") {
-            return Err("no game data found (chunks/0.bin is missing). Is this the Silent Hill: Orphan .jar?".into());
+            return Err("this .jar isn't one of the supported games (Silent Hill: Orphan or Silent Hill: The Escape)".into());
         }
         let mut info = JarInfo::default();
         let mut has_setup = false;
@@ -75,13 +97,23 @@ impl Jar {
             return Err("the game text (sh/lan) is missing from this .jar".into());
         }
         info.english = files.iter().any(|(k, v)| k.starts_with("sh/lan/") && !has_cjk(v));
-        Ok(Jar { path: path.to_path_buf(), files, info })
+        Ok(Jar { path: path.to_path_buf(), game: Game::Orphan, raw: Vec::new(), files, info })
     }
+
+    /// Folder name under PSP/GAME (and under the PC data folder).
+    pub fn folder(&self) -> &'static str { match self.game { Game::Orphan => "SilentHillOrphan", Game::Escape => "SilentHillEscape" } }
 
     fn get(&self, name: &str) -> Option<&[u8]> { self.files.get(name).map(|v| v.as_slice()) }
 
     /// Title, icon and background: from the user's cover picture if given, else from the game's own art.
     pub fn pictures(&self, cover: Option<&DynamicImage>) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        if self.game == Game::Escape {
+            let own = self.get("title0.png").and_then(|b| image::load_from_memory(b).ok());
+            if let Some(pic) = cover.or(own.as_ref()) {
+                let (i, b) = art::escape_pictures(pic);
+                return (Vec::new(), art::png(&i), art::png(&b));
+            }
+        }
         match cover {
             Some(c) => { let (t, i, b) = art::from_cover(c); (art::png(&t), art::png(&i), art::png(&b)) }
             None => {
@@ -100,6 +132,11 @@ impl Jar {
             if let Some(d) = p.parent() { fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?; }
             fs::write(&p, data).map_err(|e| format!("{}: {e}", p.display()))
         };
+        if self.game == Game::Escape {
+            w("game.jar", &self.raw)?;
+            w("esc_font.bin", art::ESC_FONT)?;
+            return Ok(());
+        }
         for (name, data) in &self.files {
             if name.starts_with("chunks/") { w(name, data)?; }
         }
@@ -120,23 +157,26 @@ impl Jar {
         Ok(())
     }
 
-    /// Install to a memory stick (or any folder): <root>/PSP/GAME/SilentHillOrphan with EBOOT.PBP.
+    /// Install to a memory stick (or any folder): <root>/PSP/GAME/<game folder> with EBOOT.PBP.
     pub fn install_psp(&self, root: &Path, cover: Option<&DynamicImage>) -> Result<PathBuf, String> {
-        let dir = root.join("PSP").join("GAME").join("SilentHillOrphan");
+        let dir = root.join("PSP").join("GAME").join(self.folder());
         self.build_data(&dir, cover)?;
         let (_, icon, pic1) = self.pictures(cover);
-        fs::write(dir.join("EBOOT.PBP"), pbp::build(&icon, &pic1)).map_err(|e| format!("EBOOT.PBP: {e}"))?;
+        fs::write(dir.join("EBOOT.PBP"), pbp::build(self.game, &icon, &pic1)).map_err(|e| format!("EBOOT.PBP: {e}"))?;
         Ok(dir)
     }
 }
 
 /// Folder where the PC version keeps its game data and saves.
-pub fn pc_data_dir() -> PathBuf {
+pub fn pc_data_dir(game: Game) -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("OrphanLauncher").join("game")
+    match game {
+        Game::Orphan => base.join("OrphanLauncher").join("game"),
+        Game::Escape => base.join("OrphanLauncher").join("escape"),
+    }
 }
 
 /// Memory sticks: drives with a PSP folder on them (Windows).
@@ -149,4 +189,20 @@ pub fn find_psp_drives() -> Vec<PathBuf> {
         }
     }
     v
+}
+
+/// The launcher remembers where each game's .jar was, so both stay listed next time.
+fn memo_path(game: Game) -> PathBuf {
+    pc_data_dir(Game::Orphan).parent().map(|p| p.to_path_buf()).unwrap_or_default()
+        .join(match game { Game::Orphan => "orphan_jar.txt", Game::Escape => "escape_jar.txt" })
+}
+pub fn remember(game: Game, jar: &Path) {
+    let p = memo_path(game);
+    if let Some(d) = p.parent() { let _ = fs::create_dir_all(d); }
+    let _ = fs::write(p, jar.to_string_lossy().as_bytes());
+}
+pub fn remembered(game: Game) -> Option<PathBuf> {
+    let s = fs::read_to_string(memo_path(game)).ok()?;
+    let p = PathBuf::from(s.trim());
+    p.is_file().then_some(p)
 }

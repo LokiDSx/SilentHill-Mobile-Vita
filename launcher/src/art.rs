@@ -4,6 +4,7 @@ use image::{imageops, DynamicImage, ImageFormat, Rgba, RgbaImage};
 use std::io::Cursor;
 
 pub const FONT: &[u8] = include_bytes!("../assets/font.bin");
+pub const ESC_FONT: &[u8] = include_bytes!("../assets/esc_font.bin");
 
 pub fn png(img: &RgbaImage) -> Vec<u8> {
     let mut out = Vec::new();
@@ -165,4 +166,17 @@ pub fn from_cover(cover: &DynamicImage) -> (RgbaImage, RgbaImage, RgbaImage) {
     let mut title = RgbaImage::from_pixel(480, 272, Rgba([0, 0, 0, 255]));
     imageops::overlay(&mut title, &sc, ((480 - sc.width() as i64) / 2).max(0), 0);
     (title, icon, pic1)
+}
+
+/// The Escape: icon and background from the game's own title picture (240x320):
+/// the icon is the logo band, the background a blurred, darkened fill with the picture on the right.
+pub fn escape_pictures(title: &DynamicImage) -> (RgbaImage, RgbaImage) {
+    let src = imageops::resize(&title.to_rgba8(), 240, 320, imageops::FilterType::Lanczos3);
+    let icon = imageops::resize(&imageops::crop_imm(&src, 0, 84, 240, 133).to_image(), 144, 80, imageops::FilterType::Lanczos3);
+    let big = imageops::resize(&src, 480, 640, imageops::FilterType::Triangle);
+    let mut bg = imageops::blur(&imageops::crop_imm(&big, 0, 184, 480, 272).to_image(), 10.0);
+    for p in bg.pixels_mut() { for c in 0..3 { p[c] = (p[c] as f32 * 0.45) as u8; } p[3] = 255; }
+    let sc = imageops::resize(&src, 204, 272, imageops::FilterType::Lanczos3);
+    imageops::overlay(&mut bg, &sc, 276, 0);
+    (icon, bg)
 }

@@ -32,3 +32,29 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# The Escape (2D): personal translation table and build output
+escape/src/esc_text.c
+escape/src/*.o
+escape/psp/*.o
+escape/psp/*.elf
+escape/psp/EBOOT.PBP
+escape/psp/PARAM.SFO
+
+# Android ports: anything from the original apps, or generated from them
+*.apk
+*.obb
+*.so
+**/recomp/gen/
+escape3d/host/texts.c
+escape3d/host/snd_table.c
+**/texts_en.json
+**/obj/
+escape3d/host/sh_pc
+escape3d/psp/*.elf
+escape3d/psp/EBOOT.PBP
+escape3d/psp/PARAM.SFO
+escape3d/psp/*.PNG
+ifruit/host/data/
+ifruit/host/ifruit_pc
+*.o

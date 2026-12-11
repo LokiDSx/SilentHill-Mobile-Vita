@@ -74,7 +74,7 @@ fn main() {
     }
     let native = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Orphan — unofficial PC & PSP launcher")
+            .with_title("Silent Hill — unofficial PC & PSP launcher (Orphan, The Escape)")
             .with_inner_size([1000.0, 660.0])
             .with_min_inner_size([860.0, 580.0])
             .with_icon(window_icon())
