@@ -15,7 +15,7 @@ chunks/
 *.lan
 font.bin
 !launcher/assets/font.bin
-!vita/assets/font.bin
+!vita/orphan/assets/font.bin
 title.png
 konami.png
 wordmark.png
@@ -62,6 +62,7 @@ ifruit/host/ifruit_pc
 
 # PS Vita build (this port)
 vita/build_vita/
-vita/*.vpk
-vita/*.elf
-vita/sce_sys/icon0.png.bak
+vita/*/build_vita/
+vita/*/*.vpk
+vita/*/*.elf
+vita/*/sce_sys/icon0.png.bak

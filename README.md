@@ -1,81 +1,66 @@
-# Mobile → PSP, PS Vita & PC ports
+# SilentHillJava-Vita
 
-Unofficial ports of old **Android** and **J2ME (Java phone)** games to the **PSP**, the
-**PS Vita** and **PC**: the original game files run on a reimplemented engine, a small Java
-virtual machine, or code recompiled from the game's own ARM library.
+**Silent Hill mobile games on the PS Vita.** Native builds of the original J2ME (Java phone)
+games, so your own game files run unchanged on the console: a reimplemented engine for
+*Silent Hill: Orphan*, and a small Java virtual machine in C for *Silent Hill: The Escape (2D)*.
 
-| Project | Original | PC | PSP | PS Vita | Status |
-|---|---|---|---|---|---|
-| [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ launcher | ✅ launcher | ✅ VPK | complete |
-| [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ launcher | ✅ launcher | — | complete |
-| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | — | ✅ build tools | — | complete |
-| [iFruit](#ifruit) | Android | — | — | — | **work in progress** |
+This is a fork of
+[spaceylemur/SilentHillOrphan-PSP-recomp](https://github.com/spaceylemur/SilentHillOrphan-PSP-recomp)
+that adds the **PS Vita** platform layer for both games. The PSP, PC and launcher parts of the
+original repository are still here.
 
-> **This fork** adds the **PS Vita** build of *Silent Hill: Orphan*: see
-> [below](#silent-hill-orphan-on-ps-vita). The release has the **VPK only** — no game data.
+| Project | Original | PS Vita | Upstream PSP | Upstream PC |
+|---|---|---|---|---|
+| [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
+| [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
+| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | — | ✅ build tools | — |
+| [iFruit](#ifruit) | Android | — | — | — |
 
+> **Releases have the VPKs only. No game data.** You need your own copy of each game (the
+> `.jar`) and make the data folder on the console with the scripts in this repository.
+>
 > **Disclaimer.** These are **unofficial fan projects**. They are **not made by, affiliated
 > with, or endorsed by Konami or Rockstar Games**, and none of them is an official port.
 > *Silent Hill* is a trademark of Konami Digital Entertainment; *iFruit* and *Grand Theft Auto*
 > are trademarks of Take-Two Interactive / Rockstar Games.
 >
-> This repository contains **no game data**: no pictures, text, sounds, translations or code
-> from the original games, and no code generated from them. To use any of it you need your
-> **own copy** of the original game. If you are a rights holder and have concerns, please open
-> an issue and the content will be taken down.
+> This repository contains **no game data**: no pictures, text, sounds or translations from the
+> original games, and no code generated from them. If you are a rights holder and have
+> concerns, please open an issue and the content will be taken down.
 
-![The launcher](docs/launcher.jpg)
+## What you need on the console
 
-## The launcher (Windows)
+- A PS Vita or PS TV with custom firmware: HENkaku, h-encore or Enso.
+- **VitaShell**, to copy files over USB or FTP and to install the VPK.
+- `libshacccg.suprx` in `ur0:data/`: vita2d needs it to compile its shaders. Extract it with
+  [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D).
+- Python 3 with Pillow on your PC, to make the data folders from your jars.
 
-Get **`OrphanLauncher.exe`** from the [Releases](../../releases) page (built automatically by
-GitHub Actions from this repository). It handles the two Java games:
+## Install
 
-1. Open `OrphanLauncher.exe` and drop your `.jar` onto the window
-   (*Silent Hill: Orphan* or *Silent Hill: The Escape*); it recognises which one it is.
-2. Choose **PLAY ON PC**, or **INSTALL TO PSP** with your PSP connected in USB mode. The
-   launcher writes the game folder to the memory stick and keeps your saves.
-   On the PSP: *Game → Memory Stick*. Needs custom firmware, or use PPSSPP.
-3. *Optional:* **Cover picture → choose…** for your own title picture and PSP menu art.
-
-The launcher has its own soundtrack and effects, all generated in code. Controls for each game
-are shown in the launcher (keyboard, controller and PSP).
+1. Get the two VPKs from the [Releases](../../releases) page:
+   `silent_hill_orphan.vpk` and `silent_hill_escape.vpk`.
+2. Make the data folders from your own jars (see each section below).
+3. Copy the folders to the console, then install the VPKs with VitaShell.
 
 ## Silent Hill: Orphan
 
-A from-scratch reimplementation in C of the small adventure engine behind the 2007 mobile game:
-its chunk archive, script bytecode interpreter, rooms, items, map, fights and saving, so the
-original data runs unchanged. Every room and script works, with saving, three screen sizes
-and music through a built-in General-MIDI-style synthesizer.
+[vita/orphan/](vita/orphan/) is a native Vita build of the Orphan engine: the chunk archive,
+script bytecode interpreter, rooms, items, map, fights and saving run the original data
+unchanged. The game logic is upstream code (`src/ink.c`, `src/game.c`, `src/sound.c`); only
+`src/main_vita.c` is new: **vita2d** presentation, **SceCtrl** input and **SceAudioOut** music.
+The 480×272 screen is shown at 2× on the 960×544 display.
 
-→ [engine/README.md](engine/README.md) · file formats: [docs/formats.md](docs/formats.md)
+**Which jar.** Use the J2ME build that has `chunks/0.bin` and `sh/lan/en.lan` (English, about
+460–680 KB). Russian fan-translation jars also work: the bundled font has Cyrillic letters.
+The ~105 KB builds (`array.bin`, no `chunks/`) do not work.
 
-## Silent Hill: Orphan on PS Vita
+```
+python3 vita/orphan/tools/make_data.py SilentHillOrphan.jar data
+```
 
-A native PlayStation Vita build ([vita/](vita/)) of the same engine. The game logic does not
-change: `vita/src/ink.c`, `vita/src/game.c` and `vita/src/sound.c` are the upstream files.
-Only `vita/src/main_vita.c` is new: **vita2d** presentation, **SceCtrl** input and
-**SceAudioOut** music. The 480×272 screen is shown at 2× on the 960×544 display.
-
-Needs custom firmware (HENkaku, h-encore or Enso), VitaShell, and `libshacccg.suprx` in
-`ur0:data/` (vita2d needs it for its shaders; extract it with
-[ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D)).
-
-1. Get `silent_hill_orphan.vpk` from the [Releases](../../releases) page and install it with
-   VitaShell. The release has **no game data**.
-2. Make the data folder from **your own** `.jar`:
-
-   ```
-   python3 vita/tools/make_data.py SilentHillOrphan.jar data
-   ```
-
-   It needs Python 3 and Pillow. Use the J2ME build that has `chunks/0.bin` and
-   `sh/lan/en.lan` (English, about 460–680 KB). Russian fan-translation jars work too:
-   the bundled font has Cyrillic letters.
-3. Copy that folder to the console as `ux0:data/SilentHillOrphan` (VitaShell USB or FTP).
-
-Saves go to `ux0:data/SilentHillOrphan/save.dat`; `log.txt` in the same folder records each
-start.
+Copy `data` to the console as `ux0:data/SilentHillOrphan`. Saves go to
+`ux0:data/SilentHillOrphan/save.dat`; `log.txt` in the same folder records each start.
 
 | Vita | Game |
 |---|---|
@@ -84,86 +69,90 @@ start.
 | Circle | back, cancel |
 | Square | move faster |
 | Triangle | inventory |
-| L / R | phone keys 1 / 3 |
+| L / R | phone keys 1 / 3 (gun, health drink) |
 | Start | options menu |
 | Select | screen size (Fit / Wide / Full) |
 
 ## Silent Hill: The Escape (2D)
 
-The J2ME *Silent Hill: The Escape* runs **its own bytecode** in a small Java virtual machine
-written in C ([escape/](escape/README.md)), with the parts of CLDC/MIDP the game uses
-(graphics, images, fonts, record stores) implemented natively. The same VM is compiled into
-the launcher for PC and into a PSP build.
+[vita/escape/](vita/escape/) runs the game's own bytecode in a small Java virtual machine
+written in C (`src/jvm.c`), with the parts of CLDC 1.0 / MIDP 2.0 the game calls — graphics,
+images, fonts, record stores — implemented natively. The phone's 240×320 screen is shown in the
+middle of the Vita screen. Only `src/main_vita.c` is new.
 
-The public build shows the game's own text. A personal build can add an English line table
-(`escape/src/esc_text.c`), which is not part of this repository.
+**Which jar.** The build that has `MainGame.class`, `b.class`, `1.map` and `title0.png` in the
+jar. The game text stays as it is in your copy. The side panel can show English words; the
+English line table is a private file and is not part of this project.
+
+```
+python3 vita/escape/tools/make_data.py SilentHillEscape.jar data
+```
+
+The script checks the jar, copies it unchanged as `game.jar` and adds the bundled font
+(`esc_font.bin`). Copy `data` to the console as `ux0:data/SilentHillEscape`. Saves
+(`rms_*.dat`) and `log.txt` go to the same folder.
+
+| Vita | Phone |
+|---|---|
+| D-pad / left stick | move, menu |
+| Cross | fire, OK |
+| Circle | right soft key (back) |
+| Start | left soft key (menu, shop) |
+| Triangle | key 0 |
+| Square | key 9 |
+| Select | turn the screen sideways |
+
+## Building the Vita VPKs
+
+Needs [VitaSDK](https://vitasdk.org) with vita2d, CMake and Ninja:
+
+```
+cd vita/orphan && ./build_vita.sh     # -> build_vita/silent_hill_orphan.vpk
+cd vita/escape && ./build_vita.sh     # -> build_vita/silent_hill_escape.vpk
+```
+
+Set `VITASDK` if it is not in the default place. `tools/make_icon.py` in each folder draws the
+LiveArea icon and background; it contains no game artwork.
 
 ## Silent Hill: The Escape (3D)
 
-The 2010 Android game (Konami / Infraware) is a native ARM library, `libJniAdapter.so`, with a
-thin Java layer. [escape3d/](escape3d/README.md) contains:
-
-- **a static recompiler** (`recomp/recomp.py`) that turns the ARM/Thumb library from your APK
-  into portable C;
-- **the host**: libc and C++ runtime, a small JNI, an OpenGL ES 1.x layer drawn with the PSP's
-  graphics chip (software renderer on PC for testing), MP3 sound, menus and controls;
-- **tools** that build the text and sound tables from your own APK's files.
-
-It plays landscape on the 480×272 screen, with the D-pad and analog stick standing in for
-touch. You build the PSP `EBOOT.PBP` from your APK with the pspdev toolchain.
+The 2010 Android game (Konami / Infraware) is a native ARM library with a thin Java layer.
+[escape3d/](escape3d/README.md) contains a static recompiler that turns the library from your
+APK into portable C, the host (libc, JNI, OpenGL ES 1.x, MP3, menus), and the PSP build. It
+does not have a Vita build yet.
 
 ## iFruit
 
-**Work in progress — it does not run yet.** *iFruit* was the GTA V companion app (Chop the dog
-and Los Santos Customs). Its program is a native ARM library that builds its screens out of
-Android views through a Java layer called `hal`, and its graphics and sounds come from the
-app's expansion file (`main.*.obb`).
+**Work in progress — it does not run yet.** [ifruit/](ifruit/README.md) has the recompiler,
+the C library layer and a JNI. The library loads on a PC test build; the `hal` view classes,
+sound and the PSP build are next.
 
-[ifruit/](ifruit/README.md) has the recompiler (extended for this library: calls through the
-PLT, long-branch veneers, function discovery without symbols, literal pools, split functions),
-the C library layer and a JNI. The library loads and its startup code runs on a PC test build;
-the next steps are the `hal` view classes in C, sound, and the PSP build. The plan for the
-finished port: Chop and Los Santos Customs in landscape with button controls, no sign-in, and
-progress saved on the memory stick.
+## Upstream parts (PSP and PC)
+
+The original repository also has:
+
+- [engine/](engine/README.md) — the Orphan engine for PSP and PC, and the file formats
+  ([docs/formats.md](docs/formats.md));
+- [escape/](escape/README.md) — the Java VM for PSP;
+- [launcher/](launcher/) — a Windows launcher (Rust) that imports your jar, plays on PC and
+  installs to a PSP. Build it with `cd launcher && cargo build --release`.
+
+PSP builds need the [pspdev](https://pspdev.github.io) toolchain.
 
 ## Repository layout
 
 ```
+vita/        PS Vita builds (this fork): orphan/, escape/
+  orphan/      Silent Hill: Orphan: src/main_vita.c, CMakeLists.txt, build_vita.sh, sce_sys/
+  escape/      Silent Hill: The Escape (2D): src/main_vita.c, CMakeLists.txt, build_vita.sh, sce_sys/
 engine/      Silent Hill: Orphan engine (C): PSP build, compiled into the launcher, test harness
-vita/        Silent Hill: Orphan for PS Vita: src/main_vita.c, CMakeLists.txt, build_vita.sh, sce_sys/
 escape/      Java VM + MIDP library for Silent Hill: The Escape (2D): src/, psp/, tools/
-escape3d/    Silent Hill: The Escape (3D): recomp/ (ARM -> C), host/ (runtime, GL, sound, UI), psp/, tools/
+escape3d/    Silent Hill: The Escape (3D): recomp/ (ARM -> C), host/, psp/, tools/
 ifruit/      iFruit (work in progress): recomp/, host/
 launcher/    Windows launcher (Rust): import, play on PC, install to PSP
-  assets/      PSP builds of the Orphan engine and the Escape VM (our code only), fonts
 docs/        file formats, screenshot
 licenses/    third-party licences
 ```
-
-## Building
-
-**Launcher** (Rust stable):
-
-```
-cd launcher
-cargo build --release      # -> target/release/orphan-launcher.exe
-```
-
-It also runs on Linux for development (without sound output).
-
-**PSP builds** need the [pspdev](https://pspdev.github.io) toolchain: see
-[engine/README.md](engine/README.md), [escape/README.md](escape/README.md) and
-[escape3d/README.md](escape3d/README.md).
-
-**PS Vita build** needs [VitaSDK](https://vitasdk.org) with vita2d, CMake and Ninja:
-
-```
-cd vita
-export VITASDK=/path/to/vitasdk
-./build_vita.sh            # -> build_vita/silent_hill_orphan.vpk
-```
-
-`vita/tools/make_icon.py` draws the LiveArea icon; it contains no game artwork.
 
 ## Licence
 
