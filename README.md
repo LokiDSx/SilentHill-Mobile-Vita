@@ -13,7 +13,7 @@ original repository are still here.
 |---|---|---|---|---|
 | [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
 | [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
-| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | — | ✅ build tools | — |
+| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | 🚧 first build | ✅ build tools | — |
 
 > **Releases have the VPKs only. No game data.** You need your own copy of each game (the
 > `.jar`) and make the data folder on the console with the scripts in this repository.
@@ -107,6 +107,7 @@ Needs [VitaSDK](https://vitasdk.org) with vita2d, CMake and Ninja:
 ```
 cd vita/orphan && ./build_vita.sh     # -> build_vita/silent_hill_orphan.vpk
 cd vita/escape && ./build_vita.sh     # -> build_vita/silent_hill_escape.vpk
+cd vita/escape3d && ./build_vita.sh   # -> build_vita/silent_hill_escape3d.vpk (recompile first)
 ```
 
 Set `VITASDK` if it is not in the default place. `tools/make_icon.py` in each folder draws the
@@ -116,8 +117,12 @@ LiveArea icon and background; it contains no game artwork.
 
 The 2010 Android game (Konami / Infraware) is a native ARM library with a thin Java layer.
 [escape3d/](escape3d/README.md) contains a static recompiler that turns the library from your
-APK into portable C, the host (libc, JNI, OpenGL ES 1.x, MP3, menus), and the PSP build. It
-does not have a Vita build yet.
+APK into portable C, the host (libc, JNI, OpenGL ES 1.x, MP3, menus), and the PSP build.
+
+[vita/escape3d/](vita/escape3d/README.md) is the PS Vita build. It is a first build: it compiles
+and makes a VPK, but it has not been run on a console yet, and it has no sound or in-game text
+until the tables are made from your own APK. The picture comes from the software renderer, so
+the speed is not known.
 
 ## Upstream parts (PSP and PC)
 
@@ -134,9 +139,10 @@ PSP builds need the [pspdev](https://pspdev.github.io) toolchain.
 ## Repository layout
 
 ```
-vita/        PS Vita builds (this fork): orphan/, escape/
+vita/        PS Vita builds (this fork): orphan/, escape/, escape3d/
   orphan/      Silent Hill: Orphan: src/main_vita.c, CMakeLists.txt, build_vita.sh, sce_sys/
   escape/      Silent Hill: The Escape (2D): src/main_vita.c, CMakeLists.txt, build_vita.sh, sce_sys/
+  escape3d/    Silent Hill: The Escape (3D): src/main_vita.c, tools/ (recompile, make data)
 engine/      Silent Hill: Orphan engine (C): PSP build, compiled into the launcher, test harness
 escape/      Java VM + MIDP library for Silent Hill: The Escape (2D): src/, psp/, tools/
 escape3d/    Silent Hill: The Escape (3D): recomp/ (ARM -> C), host/, psp/, tools/
