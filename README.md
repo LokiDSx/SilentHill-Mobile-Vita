@@ -14,15 +14,13 @@ original repository are still here.
 | [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
 | [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
 | [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | — | ✅ build tools | — |
-| [iFruit](#ifruit) | Android | — | — | — |
 
 > **Releases have the VPKs only. No game data.** You need your own copy of each game (the
 > `.jar`) and make the data folder on the console with the scripts in this repository.
 >
 > **Disclaimer.** These are **unofficial fan projects**. They are **not made by, affiliated
-> with, or endorsed by Konami or Rockstar Games**, and none of them is an official port.
-> *Silent Hill* is a trademark of Konami Digital Entertainment; *iFruit* and *Grand Theft Auto*
-> are trademarks of Take-Two Interactive / Rockstar Games.
+> with, or endorsed by Konami**, and none of them is an official port.
+> *Silent Hill* is a trademark of Konami Digital Entertainment.
 >
 > This repository contains **no game data**: no pictures, text, sounds or translations from the
 > original games, and no code generated from them. If you are a rights holder and have
@@ -121,12 +119,6 @@ The 2010 Android game (Konami / Infraware) is a native ARM library with a thin J
 APK into portable C, the host (libc, JNI, OpenGL ES 1.x, MP3, menus), and the PSP build. It
 does not have a Vita build yet.
 
-## iFruit
-
-**Work in progress — it does not run yet.** [ifruit/](ifruit/README.md) has the recompiler,
-the C library layer and a JNI. The library loads on a PC test build; the `hal` view classes,
-sound and the PSP build are next.
-
 ## Upstream parts (PSP and PC)
 
 The original repository also has:
@@ -148,7 +140,6 @@ vita/        PS Vita builds (this fork): orphan/, escape/
 engine/      Silent Hill: Orphan engine (C): PSP build, compiled into the launcher, test harness
 escape/      Java VM + MIDP library for Silent Hill: The Escape (2D): src/, psp/, tools/
 escape3d/    Silent Hill: The Escape (3D): recomp/ (ARM -> C), host/, psp/, tools/
-ifruit/      iFruit (work in progress): recomp/, host/
 launcher/    Windows launcher (Rust): import, play on PC, install to PSP
 docs/        file formats, screenshot
 licenses/    third-party licences
