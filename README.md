@@ -1,15 +1,18 @@
-# Mobile → PSP & PC ports
+# Mobile → PSP, PS Vita & PC ports
 
-Unofficial ports of old **Android** and **J2ME (Java phone)** games to the **PSP** and to **PC**:
-the original game files run on a reimplemented engine, a small Java virtual machine, or code
-recompiled from the game's own ARM library.
+Unofficial ports of old **Android** and **J2ME (Java phone)** games to the **PSP**, the
+**PS Vita** and **PC**: the original game files run on a reimplemented engine, a small Java
+virtual machine, or code recompiled from the game's own ARM library.
 
-| Project | Original | PC | PSP | Status |
-|---|---|---|---|---|
-| [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ launcher | ✅ launcher | complete |
-| [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ launcher | ✅ launcher | complete |
-| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | — | ✅ build tools | complete |
-| [iFruit](#ifruit) | Android | — | — | **work in progress** |
+| Project | Original | PC | PSP | PS Vita | Status |
+|---|---|---|---|---|---|
+| [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ launcher | ✅ launcher | ✅ VPK | complete |
+| [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ launcher | ✅ launcher | — | complete |
+| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | — | ✅ build tools | — | complete |
+| [iFruit](#ifruit) | Android | — | — | — | **work in progress** |
+
+> **This fork** adds the **PS Vita** build of *Silent Hill: Orphan*: see
+> [below](#silent-hill-orphan-on-ps-vita). The release has the **VPK only** — no game data.
 
 > **Disclaimer.** These are **unofficial fan projects**. They are **not made by, affiliated
 > with, or endorsed by Konami or Rockstar Games**, and none of them is an official port.
@@ -46,6 +49,44 @@ original data runs unchanged. Every room and script works, with saving, three sc
 and music through a built-in General-MIDI-style synthesizer.
 
 → [engine/README.md](engine/README.md) · file formats: [docs/formats.md](docs/formats.md)
+
+## Silent Hill: Orphan on PS Vita
+
+A native PlayStation Vita build ([vita/](vita/)) of the same engine. The game logic does not
+change: `vita/src/ink.c`, `vita/src/game.c` and `vita/src/sound.c` are the upstream files.
+Only `vita/src/main_vita.c` is new: **vita2d** presentation, **SceCtrl** input and
+**SceAudioOut** music. The 480×272 screen is shown at 2× on the 960×544 display.
+
+Needs custom firmware (HENkaku, h-encore or Enso), VitaShell, and `libshacccg.suprx` in
+`ur0:data/` (vita2d needs it for its shaders; extract it with
+[ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D)).
+
+1. Get `silent_hill_orphan.vpk` from the [Releases](../../releases) page and install it with
+   VitaShell. The release has **no game data**.
+2. Make the data folder from **your own** `.jar`:
+
+   ```
+   python3 vita/tools/make_data.py SilentHillOrphan.jar data
+   ```
+
+   It needs Python 3 and Pillow. Use the J2ME build that has `chunks/0.bin` and
+   `sh/lan/en.lan` (English, about 460–680 KB). Russian fan-translation jars work too:
+   the bundled font has Cyrillic letters.
+3. Copy that folder to the console as `ux0:data/SilentHillOrphan` (VitaShell USB or FTP).
+
+Saves go to `ux0:data/SilentHillOrphan/save.dat`; `log.txt` in the same folder records each
+start.
+
+| Vita | Game |
+|---|---|
+| Left stick / D-pad | move the cursor |
+| Cross | interact, confirm |
+| Circle | back, cancel |
+| Square | move faster |
+| Triangle | inventory |
+| L / R | phone keys 1 / 3 |
+| Start | options menu |
+| Select | screen size (Fit / Wide / Full) |
 
 ## Silent Hill: The Escape (2D)
 
@@ -89,6 +130,7 @@ progress saved on the memory stick.
 
 ```
 engine/      Silent Hill: Orphan engine (C): PSP build, compiled into the launcher, test harness
+vita/        Silent Hill: Orphan for PS Vita: src/main_vita.c, CMakeLists.txt, build_vita.sh, sce_sys/
 escape/      Java VM + MIDP library for Silent Hill: The Escape (2D): src/, psp/, tools/
 escape3d/    Silent Hill: The Escape (3D): recomp/ (ARM -> C), host/ (runtime, GL, sound, UI), psp/, tools/
 ifruit/      iFruit (work in progress): recomp/, host/
@@ -112,6 +154,16 @@ It also runs on Linux for development (without sound output).
 **PSP builds** need the [pspdev](https://pspdev.github.io) toolchain: see
 [engine/README.md](engine/README.md), [escape/README.md](escape/README.md) and
 [escape3d/README.md](escape3d/README.md).
+
+**PS Vita build** needs [VitaSDK](https://vitasdk.org) with vita2d, CMake and Ninja:
+
+```
+cd vita
+export VITASDK=/path/to/vitasdk
+./build_vita.sh            # -> build_vita/silent_hill_orphan.vpk
+```
+
+`vita/tools/make_icon.py` draws the LiveArea icon; it contains no game artwork.
 
 ## Licence
 
