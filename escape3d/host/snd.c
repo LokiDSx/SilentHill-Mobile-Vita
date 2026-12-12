@@ -16,6 +16,12 @@
 static SceUID sema = -1;
 static void lock(void) { if (sema < 0) sema = sceKernelCreateSema("snd", 0, 1, 1, NULL); sceKernelWaitSema(sema, 1, NULL); }
 static void unlock(void) { sceKernelSignalSema(sema, 1); }
+#elif defined(__vita__)
+/* the game thread plays sounds while the audio thread renders them */
+#include <psp2/kernel/threadmgr.h>
+static SceUID sema = -1;
+static void lock(void) { if (sema < 0) sema = sceKernelCreateMutex("snd", 0, 0, NULL); sceKernelLockMutex(sema, 1, NULL); }
+static void unlock(void) { sceKernelUnlockMutex(sema, 1); }
 #else
 static void lock(void) {}
 static void unlock(void) {}

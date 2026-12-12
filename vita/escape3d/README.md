@@ -20,14 +20,14 @@ What works in this build:
   buffer and shown with vita2d at 2× (960×544, full screen);
 - menus, stage select, pause, results and the game itself use the existing host code.
 
-What is missing:
+Sound and in-game text need two tables made from your own APK (step 1b below). Without them the
+build still runs: menus work, but the game is silent and shows no in-game text.
 
-- **sound** — the sound table comes from your APK (`escape3d/tools/make_snd_table.py`, needs
-  jadx). Until it is made the build uses silence;
-- **in-game text** — same, `escape3d/tools/make_texts.py` needs jadx. Menus are drawn by code
-  and show text;
-- **speed** — the software renderer uses the CPU only. If the frame rate is low, the next step
-  is a GXM or vitaGL backend for the triangles.
+The original text is Korean. Use a font with Hangul glyphs (for example `malgun.ttf` from
+Windows), or the text pictures come out empty.
+
+Not known yet: the frame rate. The software renderer uses the CPU only. If it is low, the next
+step is a GXM or vitaGL backend for the triangles.
 
 ## Steps
 
@@ -40,6 +40,16 @@ What is missing:
 
    It writes `escape3d/recomp/gen/`. That code comes from the game, so it is not in this
    repository and must not be shared.
+
+1b. Optional but wanted: the sound table and the text table. Both need [jadx](https://github.com/skylot/jadx):
+
+   ```
+   jadx -d apk_out /path/to/your.apk
+   python3 ../tools/make_snd_table.py apk_out/sources/kr/co/infraware/SilentHill/SoundLib/SoundTable.java ../host/snd_table.c
+   python3 ../tools/make_texts.py apk_out/resources/res/values/arrays.xml ../host/texts.c
+   ```
+
+   Run this before the build: CMake looks for these files when it configures.
 
 2. Make the data folder. A font is optional but needed for text pictures:
 
