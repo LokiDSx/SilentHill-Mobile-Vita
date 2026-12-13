@@ -11,7 +11,7 @@ that adds the **PS Vita** platform layer for both games. The PSP, PC and launche
 original repository are still here.
 
 | Project | Original | PS Vita | 
-|---|---|---|---|---|
+|---|---|---|
 | [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ VPK | 
 | [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ VPK | 
 | [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | ✅ VPK | 
