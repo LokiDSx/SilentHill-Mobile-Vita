@@ -1,8 +1,9 @@
 /* PS Vita entry point for Silent Hill: The Escape (3D, Android 2010).
  *
- * The shared host layer (escape3d/host) drives the recompiled game library and draws into the
- * software framebuffer of be_soft.c, 480x272 RGBA. This file presents that buffer with vita2d
- * (2x, so it fills the 960x544 screen), reads SceCtrl and feeds SceAudioOut.
+ * The shared host layer (escape3d/host) drives the recompiled game library. The triangles are drawn
+ * by the GPU backend (src/be_vita.c, vitaGL over GXM) on the full 960x544 screen. When the GPU
+ * cannot start, the software renderer (be_soft.c, 480x272 RGBA) takes over and vita2d shows its
+ * buffer at 2x. This file also reads SceCtrl and feeds SceAudioOut.
  *
  * Game data lives in ux0:data/SilentHillEscape3D (tools/make_data.py makes it from your APK).
  */
@@ -26,15 +27,17 @@
 #include "app.h"
 #include "gles.h"
 #include "ui.h"
+#include "be_vita.h"
 
 #define DATA_DIR "ux0:data/SilentHillEscape3D"
 #define LOG_PATH DATA_DIR "/log.txt"
 
-/* the software framebuffer of be_soft.c */
+/* the software framebuffer of be_soft.c, used only when the GPU is not available */
 extern uint32_t *soft_fb;
 extern int soft_w, soft_h;
 
 static volatile int running = 1;
+static int gpu;                       /* 1: the GPU draws the frames */
 
 /* ------------------------------------------------------------------ log */
 static char logpath[320];
@@ -135,15 +138,23 @@ static void text_into(uint32_t *fb, int w, int h, int x, int y, const char *s, i
 }
 
 /* -------------------------------------------------------------- display */
-static void present(vita2d_texture *tex, const uint32_t *fb, int w, int h) {
-    uint8_t *dst = (uint8_t *)vita2d_texture_get_datap(tex);
-    unsigned stride = vita2d_texture_get_stride(tex);
-    if (stride == (unsigned)w * 4) memcpy(dst, fb, (size_t)w * h * 4);
-    else for (int y = 0; y < h; y++) memcpy(dst + (size_t)y * stride, fb + y * w, (size_t)w * 4);
+/* Shows one picture. With the GPU the frame is already on the screen and only needs the swap;
+ * without it, a CPU picture (480x272 RGBA, top row first) goes up through vita2d at 2x. */
+static vita2d_texture *soft_tex;
+static void show_frame(const uint32_t *fb, int w, int h) {
+    if (gpu) { be_vita_showing(fb, w, h); be_vita_present(); return; }
+    if (!soft_tex) {
+        soft_tex = vita2d_create_empty_texture_format(480, 272, SCE_GXM_TEXTURE_FORMAT_A8B8G8R8);
+        if (!soft_tex) return;
+        vita2d_texture_set_filters(soft_tex, SCE_GXM_TEXTURE_FILTER_POINT, SCE_GXM_TEXTURE_FILTER_POINT);
+    }
+    uint8_t *dst = (uint8_t *)vita2d_texture_get_datap(soft_tex);
+    unsigned stride = vita2d_texture_get_stride(soft_tex);
+    for (int y = 0; y < h; y++) memcpy(dst + (size_t)y * stride, fb + (size_t)y * w, (size_t)w * 4);
 
     vita2d_start_drawing();
     vita2d_clear_screen();
-    vita2d_draw_texture_scale(tex, 0.0f, 0.0f, 2.0f, 2.0f);   /* 480x272 -> 960x544 */
+    vita2d_draw_texture_scale(soft_tex, 0.0f, 0.0f, 2.0f, 2.0f);   /* 480x272 -> 960x544 */
     vita2d_end_drawing();
     vita2d_swap_buffers();
 }
@@ -169,21 +180,12 @@ int main(int argc, char **argv) {
     remove(LOG_PATH);
     host_log("start, data folder %s", DATA_DIR);
 
-    if (!vita2d_init()) { sceKernelExitProcess(0); return 0; }
-    vita2d_set_clear_color(0xFF000000);
-    vita2d_texture *tex = vita2d_create_empty_texture_format(480, 272, SCE_GXM_TEXTURE_FORMAT_A8B8G8R8);
-    if (!tex) {
-        host_log("texture alloc failed");
-        vita2d_fini();
-        sceKernelExitProcess(0);
-        return 0;
-    }
-    vita2d_texture_set_filters(tex, SCE_GXM_TEXTURE_FILTER_POINT, SCE_GXM_TEXTURE_FILTER_POINT);
-
     char libpath[320];
     snprintf(libpath, sizeof libpath, "%s/lib/libJniAdapter.so", DATA_DIR);
     if (!has_file(libpath)) {
         host_log("game data missing: %s", libpath);
+        if (!vita2d_init()) { sceKernelExitProcess(0); return 0; }
+        vita2d_set_clear_color(0xFF000000);
         static uint32_t msg[480 * 272];
         for (int i = 0; i < 480 * 272; i++) msg[i] = 0xFF200040u;
         text_into(msg, 480, 272, 20, 40, "SILENT HILL: THE ESCAPE 3D", 2, 0xFFFFFFFFu);
@@ -194,16 +196,22 @@ int main(int argc, char **argv) {
         text_into(msg, 480, 272, 20, 164, "FROM YOUR OWN ANDROID APK.", 1, 0xFFD0D0FFu);
         text_into(msg, 480, 272, 20, 188, "THE LOG IS IN", 1, 0xFFD0D0FFu);
         text_into(msg, 480, 272, 20, 202, DATA_DIR "/LOG.TXT", 1, 0xFFD0D0FFu);
-        while (running) present(tex, msg, 480, 272);
-        vita2d_free_texture(tex);
+        while (running) show_frame(msg, 480, 272);
         vita2d_fini();
         sceKernelExitProcess(0);
         return 0;
     }
 
+    gpu = be_vita_start();
+    host_log("renderer: %s", gpu ? "GPU (vitaGL)" : "software");
+    if (!gpu) {
+        if (!vita2d_init()) { host_log("vita2d_init failed"); sceKernelExitProcess(0); return 0; }
+        vita2d_set_clear_color(0xFF000000);
+    }
+
     ui_init();
     int err = app_init(DATA_DIR, 272, 453);
-    host_log("app_init %d, used %u bytes, framebuffer %dx%d", err, mem_free(), soft_w, soft_h);
+    host_log("app_init %d, used %u bytes", err, mem_free());
     if (err) {
         host_fatal("The game library could not be loaded.");
         static uint32_t msg[480 * 272];
@@ -211,9 +219,8 @@ int main(int argc, char **argv) {
         text_into(msg, 480, 272, 20, 60, "THE GAME LIBRARY DID NOT LOAD", 2, 0xFFFFFFFFu);
         text_into(msg, 480, 272, 20, 100, "SEE THE LOG FILE:", 1, 0xFFFFFFFFu);
         text_into(msg, 480, 272, 20, 116, DATA_DIR "/LOG.TXT", 1, 0xFFFFFFFFu);
-        while (running) present(tex, msg, 480, 272);
-        vita2d_free_texture(tex);
-        vita2d_fini();
+        while (running) show_frame(msg, 480, 272);
+        if (!gpu) vita2d_fini();
         sceKernelExitProcess(0);
         return 0;
     }
@@ -242,17 +249,19 @@ int main(int argc, char **argv) {
         if ((int32_t)(now - next) >= 0) {
             next += 50;
             if ((int32_t)(now - next) > 200) next = now + 50;
+            uint32_t t0 = host_time_ms();
             ui_frame(&p);                       /* one game tick: input, game or menu, drawing */
-            present(tex, soft_fb, soft_w, soft_h);
+            uint32_t t1 = host_time_ms();
+            if (gpu) be_vita_present();
+            else show_frame(soft_fb, soft_w, soft_h);
             frame++;
-            if (frame == 1 || frame == 20 || frame == 200) host_log("frame %d ok (%u ms)", frame, now);
+            if (frame == 1 || frame % 50 == 0) host_log("frame %d, draw %u ms, tick at %u ms", frame, t1 - t0, now);
         } else sceDisplayWaitVblankStart();
     }
 
-    host_log("exit");
+    host_log("exit, %d frames", frame);
     running = 0;
-    vita2d_free_texture(tex);
-    vita2d_fini();
+    if (!gpu) { vita2d_free_texture(soft_tex); vita2d_fini(); }
     sceKernelExitProcess(0);
     return 0;
 }

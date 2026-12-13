@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(silent_hill_escape3d_vita C)
+project(silent_hill_escape3d_vita C CXX)   # vitaGL has C++ inside (its GLSL preprocessor)
 
 if(NOT VITA)
   message(FATAL_ERROR "Build this for the PS Vita, with -DCMAKE_TOOLCHAIN_FILE=${VITASDK}/share/vita.toolchain.cmake")
@@ -31,14 +31,22 @@ else()
   set(SND_SRC "${ESC_DIR}/host/snd_stub.c")
 endif()
 
+# The software renderer stays in the binary as a fallback, so its entry points get new names and
+# src/be_vita.c (the GPU backend) owns the be_* names: it picks the GPU or the software renderer
+# when the game starts.
+set(SOFT_BE "${ESC_DIR}/host/be_soft.c")
+set_source_files_properties(${SOFT_BE} PROPERTIES COMPILE_DEFINITIONS
+  "be_init=be_soft_init;be_clear=be_soft_clear;be_draw=be_soft_draw;be_tri=be_soft_tri;be_tex_upload=be_soft_tex_upload;be_tex_free=be_soft_tex_free;be_frame_begin=be_soft_frame_begin;be_frame_end=be_soft_frame_end;be_game_frame=be_soft_game_frame")
+
 add_executable(silent_hill_escape3d
   src/main_vita.c
+  src/be_vita.c
   ${ESC_DIR}/host/rt.c
   ${ESC_DIR}/host/hle.c
   ${ESC_DIR}/host/jni.c
   ${ESC_DIR}/host/gles.c
   ${ESC_DIR}/host/tri.c
-  ${ESC_DIR}/host/be_soft.c
+  ${SOFT_BE}
   ${ESC_DIR}/host/plat.c
   ${ESC_DIR}/host/app.c
   ${ESC_DIR}/host/ui.c
@@ -53,10 +61,13 @@ target_include_directories(silent_hill_escape3d PRIVATE
 target_compile_options(silent_hill_escape3d PRIVATE -O2 -fno-strict-aliasing)
 target_compile_definitions(silent_hill_escape3d PRIVATE PC_BUILD=0)
 target_link_libraries(silent_hill_escape3d PRIVATE
-  vita2d SceGxm_stub SceDisplay_stub SceCtrl_stub SceAudio_stub ScePower_stub
+  vita2d vitaGL vitashark SceShaccCg_stub mathneon
+  SceGxm_stub SceDisplay_stub SceCtrl_stub SceAudio_stub ScePower_stub
+  SceKernelDmacMgr_stub
   SceKernelThreadMgr_stub SceProcessmgr_stub SceIofilemgr_stub
-  SceAppMgr_stub SceCommonDialog_stub SceSysmodule_stub m
+  SceAppMgr_stub SceCommonDialog_stub SceSysmodule_stub SceKernelModulemgr_stub SceRtc_stub stdc++ m
 )
+set_target_properties(silent_hill_escape3d PROPERTIES LINKER_LANGUAGE CXX)
 
 set(VITA_TITLE_ID "SH3D00001")
 set(VITA_APP_NAME "Silent Hill - The Escape 3D")

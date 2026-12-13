@@ -4,21 +4,29 @@ The 2010 Android game (Konami / Infraware) is a native ARM library driven by a t
 The shared port in [escape3d/](../../escape3d/README.md) recompiles that library to C and
 provides the host. This folder adds the PS Vita side:
 
-- `src/main_vita.c` — screen (vita2d), controls (SceCtrl), sound (SceAudioOut), log;
+- `src/main_vita.c` — screen, controls (SceCtrl), sound (SceAudioOut), log;
+- `src/be_vita.c` — GPU renderer (vitaGL over GXM); falls back to the software one;
 - `src/texts_none.c` — used when the text table from your APK is not made (menus still work);
 - `tools/recompile.py` — your APK's `lib/armeabi/libJniAdapter.so` to C;
 - `tools/make_data.py` — your APK's game files to a data folder for the console.
 
 ## Status
 
-**First build.** It compiles and makes a VPK, but it has **not been run on a console yet**.
+**Second build.** The software renderer gave 2–3 frames per second on a console, so the triangles
+now go to the GPU.
 
 What works in this build:
 
 - the game library is recompiled and loaded by the same host as the PSP build;
-- the picture is drawn by the software renderer (`escape3d/host/be_soft.c`) into a 480×272
-  buffer and shown with vita2d at 2× (960×544, full screen);
+- `src/be_vita.c` draws the triangles on the GPU with vitaGL: one shader, the game's projection,
+  blend mode, depth test, fog, alpha test and scissor, at the full 960×544 screen;
+- if the GPU cannot start (see below), the software renderer (`escape3d/host/be_soft.c`) takes
+  over and vita2d shows its 480×272 buffer at 2×; the reason is in `log.txt`;
 - menus, stage select, pause, results and the game itself use the existing host code.
+
+The GPU path needs the shader compiler of the console, `libshacccg.suprx`, at
+`ur0:data/external/libshacccg.suprx`. Install it once (it comes with the usual Vita homebrew
+setup). Without that file the build still runs, but slowly.
 
 Sound and in-game text need two tables made from your own APK (step 1b below). Without them the
 build still runs: menus work, but the game is silent and shows no in-game text.
@@ -26,8 +34,8 @@ build still runs: menus work, but the game is silent and shows no in-game text.
 The original text is Korean. Use a font with Hangul glyphs (for example `malgun.ttf` from
 Windows), or the text pictures come out empty.
 
-Not known yet: the frame rate. The software renderer uses the CPU only. If it is low, the next
-step is a GXM or vitaGL backend for the triangles.
+The game logic runs at 20 ticks a second, so the best possible frame rate is 20. The log shows the
+length of each draw every 50 frames.
 
 ## Steps
 
@@ -59,7 +67,7 @@ step is a GXM or vitaGL backend for the triangles.
 
    Copy `data` to the console as `ux0:data/SilentHillEscape3D`.
 
-3. Build the VPK (needs VitaSDK with vita2d, CMake and Ninja):
+3. Build the VPK (needs VitaSDK with vita2d, vitaGL, vitashark, CMake and Ninja):
 
    ```
    ./build_vita.sh                     # -> build_vita/silent_hill_escape3d.vpk
