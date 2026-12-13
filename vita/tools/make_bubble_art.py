@@ -8,7 +8,9 @@ so the files can ship in the repository.
 """
 import math
 import os
+import struct
 import sys
+import zlib
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -149,6 +151,65 @@ def art(w, h, sub, title, accent, kind):
     return img.convert("RGB")
 
 
+def chunk(tag, data):
+    return (struct.pack(">I", len(data)) + tag + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+
+def save_indexed(img, path):
+    """8-bit palette PNG, written by hand.
+
+    The Vita rejects every sce_sys PNG that is not depth 8, colour type 3.
+    Pillow writes 1/2/4-bit palettes for simple pictures, so the file is built here.
+    """
+    w, h = img.size
+    im = img.convert("RGB").quantize(colors=256, method=Image.Quantize.MEDIANCUT,
+                                     dither=Image.Dither.FLOYDSTEINBERG)
+    pal = im.getpalette() or []
+    pal = (pal + [0] * (768 - len(pal)))[:768]
+    raw = im.tobytes()
+    rows = b"".join(b"\x00" + raw[y * w:(y + 1) * w] for y in range(h))
+    png = b"\x89PNG\r\n\x1a\n"
+    png += chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 3, 0, 0, 0))
+    png += chunk(b"PLTE", bytes(pal))
+    png += chunk(b"IDAT", zlib.compress(rows, 9))
+    png += chunk(b"IEND", b"")
+    with open(path, "wb") as f:
+        f.write(png)
+
+
+def play_alpha(w, h):
+    """soft mask of a play triangle, drawn big and scaled down"""
+    k = 4
+    m = Image.new("L", (w * k, h * k), 0)
+    d = ImageDraw.Draw(m)
+    cx, cy = w * k / 2.0, h * k / 2.0
+    s = h * k * 0.30
+    cx -= s * 0.19  # the triangle sits to the right of its box, so shift it back
+    d.polygon([(cx - s * 0.72, cy - s), (cx - s * 0.72, cy + s), (cx + s * 1.10, cy)],
+              fill=255)
+    return m.resize((w, h), Image.LANCZOS)
+
+
+def save_mask(mask, rgb, path):
+    """8-bit palette PNG with alpha, one colour only.
+
+    Every pixel index is its own alpha value, so the palette holds one colour and the
+    tRNS chunk gives that colour an alpha. The Vita needs depth 8, colour type 3.
+    """
+    w, h = mask.size
+    raw = mask.tobytes()
+    rows = b"".join(b"\x00" + raw[y * w:(y + 1) * w] for y in range(h))
+    png = b"\x89PNG\r\n\x1a\n"
+    png += chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 3, 0, 0, 0))
+    png += chunk(b"PLTE", bytes(list(rgb) * 256))
+    png += chunk(b"tRNS", bytes(range(256)))
+    png += chunk(b"IDAT", zlib.compress(rows, 9))
+    png += chunk(b"IEND", b"")
+    with open(path, "wb") as f:
+        f.write(png)
+
+
 def main():
     for folder, sub, title, accent in GAMES:
         out = os.path.join(ROOT, "vita", folder, "sce_sys")
@@ -156,12 +217,15 @@ def main():
         os.makedirs(live, exist_ok=True)
         jobs = [("icon0.png", 128, 128, "icon", out),
                 ("pic0.png", 960, 544, "pic", out),
-                ("bg.png", 840, 500, "bg", live),
-                ("startup.png", 280, 158, "startup", live)]
+                ("bg.png", 840, 500, "bg", live)]
         for name, w, h, kind, d in jobs:
             p = os.path.join(d, name)
-            art(w, h, sub, title, accent, kind).save(p, optimize=True)
+            save_indexed(art(w, h, sub, title, accent, kind), p)
             print("wrote", os.path.relpath(p, ROOT))
+        # the start button picture: only a play sign, the LiveArea background shows through
+        p = os.path.join(live, "startup.png")
+        save_mask(play_alpha(280, 158), accent, p)
+        print("wrote", os.path.relpath(p, ROOT))
 
 
 if __name__ == "__main__":

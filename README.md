@@ -1,4 +1,4 @@
-# SilentHillJava-Vita
+# SilentHill-Mobile-Vita
 
 **Silent Hill mobile games on the PS Vita.** Native builds of the original J2ME (Java phone)
 games, so your own game files run unchanged on the console: a reimplemented engine for
