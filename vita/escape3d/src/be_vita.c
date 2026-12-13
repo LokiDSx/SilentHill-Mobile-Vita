@@ -1,18 +1,22 @@
 /* PS Vita GPU backend.
  *
  * tri.c hands over triangles in eye space, already lit and clipped on the CPU, with the game's
- * projection matrix. This file sends them to the Vita's graphics chip through vitaGL (GXM) with one
- * small shader: position = projection * vertex, then one texture with the game's blend mode, depth
- * test, fog, alpha test and scissor.  The picture goes to the full 960x544 screen.
+ * projection matrix. This file sends them to the Vita's graphics chip through vitaGL (GXM), using
+ * vitaGL's own built-in shaders (the fixed-function pipeline of OpenGL 1.x): glVertexPointer,
+ * glTexCoordPointer, glColorPointer, glDrawArrays, and the GL state for texture, fog, blend, depth
+ * test, alpha test and scissor. The picture goes to the full 960x544 screen.
  *
- * The software renderer (host/be_soft.c) stays in the binary: if the GPU or the shader cannot start,
- * every call here is passed to it instead, so the game still runs.
+ * Custom GLSL shaders are NOT used on purpose. vitaGL compiles GLSL at glLinkProgram through the
+ * console compiler (libshacccg), and on this console that step brings the whole app down even for a
+ * shader of three lines. The built-in shaders avoid that path and also give fog, alpha test and the
+ * texture environment modes for free.
  *
- * vitaGL compiles the shaders at run time and needs the shader compiler of the console:
- * ur0:data/external/libshacccg.suprx. Without that file the GPU path is skipped.
+ * The software renderer (host/be_soft.c) stays in the binary: if the GPU cannot start, every call
+ * here is passed to it instead, so the game still runs.
  */
 #include <vitaGL.h>
 #include <psp2/io/fcntl.h>
+#include <psp2/io/stat.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,80 +50,51 @@ void sceShaccCgExtDisableExtensions(void) { }
 #define SCR_H 544
 #define MAXV 16384
 
+#ifndef GL_GREATER
+#define GL_GREATER 0x0204
+#endif
+#ifndef GL_ALPHA_TEST
+#define GL_ALPHA_TEST 0x0BC0
+#endif
+#ifndef GL_FOG
+#define GL_FOG 0x0B60
+#endif
+#ifndef GL_TEXTURE_ENV
+#define GL_TEXTURE_ENV 0x2300
+#endif
+#ifndef GL_TEXTURE_ENV_MODE
+#define GL_TEXTURE_ENV_MODE 0x2200
+#endif
+#ifndef GL_VERTEX_ARRAY
+#define GL_VERTEX_ARRAY 0x8074
+#endif
+#ifndef GL_COLOR_ARRAY
+#define GL_COLOR_ARRAY 0x8076
+#endif
+#ifndef GL_TEXTURE_COORD_ARRAY
+#define GL_TEXTURE_COORD_ARRAY 0x8078
+#endif
+
 static int gpu_active;
 int be_vita_active(void) { return gpu_active; }
 
-/* ------------------------------------------------------------------ shaders */
-static const char vs_src[] =
-    "attribute highp vec3 aPos;\n"
-    "attribute highp vec2 aUV;\n"
-    "attribute highp vec4 aCol;\n"
-    "uniform highp mat4 uProj;\n"
-    "varying highp vec2 vUV;\n"
-    "varying highp vec4 vCol;\n"
-    "varying highp float vEye;\n"
-    "void main() {\n"
-    "  gl_Position = uProj * vec4(aPos, 1.0);\n"
-    "  vUV = aUV;\n"
-    "  vCol = aCol;\n"
-    "  vEye = -aPos.z;\n"
-    "}\n";
-
-static const char fs_src[] =
-    "precision highp float;\n"
-    "uniform sampler2D uTex;\n"
-    "uniform int uUseTex;\n"
-    "uniform int uTexEnv;\n"
-    "uniform int uOpaque;\n"
-    "uniform vec2 uUVScale;\n"
-    "uniform int uAlphaTest;\n"
-    "uniform int uFogMode;\n"
-    "uniform float uFogStart;\n"
-    "uniform float uFogEnd;\n"
-    "uniform float uFogDensity;\n"
-    "uniform vec3 uFogColor;\n"
-    "varying vec2 vUV;\n"
-    "varying vec4 vCol;\n"
-    "varying float vEye;\n"
-    "void main() {\n"
-    "  vec4 c = vCol;\n"
-    "  if (uUseTex == 1) {\n"
-    "    vec4 t = texture2D(uTex, vUV * uUVScale);\n"
-    "    if (uOpaque == 1) t.a = 1.0;\n"
-    "    if (uTexEnv == 1) c = t;\n"
-    "    else if (uTexEnv == 2) c = vec4(mix(c.rgb, t.rgb, t.a), c.a);\n"
-    "    else if (uTexEnv == 3) c = vec4(min(c.rgb + t.rgb, vec3(1.0)), c.a * t.a);\n"
-    "    else c = vec4(c.rgb * t.rgb, c.a * t.a);\n"
-    "  }\n"
-    "  if (uAlphaTest == 1 && c.a <= 0.0) discard;\n"
-    "  if (uFogMode == 1) c.rgb = mix(uFogColor, c.rgb, clamp((uFogEnd - vEye) / (uFogEnd - uFogStart), 0.0, 1.0));\n"
-    "  else if (uFogMode == 2) { float d = uFogDensity * vEye; c.rgb = mix(uFogColor, c.rgb, clamp(exp(-d * d), 0.0, 1.0)); }\n"
-    "  else if (uFogMode == 3) c.rgb = mix(uFogColor, c.rgb, clamp(exp(-uFogDensity * vEye), 0.0, 1.0));\n"
-    "  gl_FragColor = c;\n"
-    "}\n";
-
-/* ------------------------------------------------------------------ state */
-typedef struct { float x, y, z, u, v; unsigned char r, g, b, a; } GpuV;
+/* ------------------------------------------------------------------ batch */
+typedef struct { float x, y, z, u, v; float r, g, b, a; } GpuV;
 typedef struct { GLuint tex; float su, sv; int opaque; } VTex;   /* t->be */
 
 static GpuV batch[MAXV];
 static int nb;
-static GLuint prog, vbo;
-static GLint uProj, uTex, uUseTex, uTexEnv, uOpaque, uUVScale, uAlphaTest;
-static GLint uFogMode, uFogStart, uFogEnd, uFogDensity, uFogColor;
 static int scissor_on;
+
+static void set_pointers(const GpuV *v) {
+    glVertexPointer(3, GL_FLOAT, sizeof(GpuV), (const GLvoid *)&v[0].x);
+    glTexCoordPointer(2, GL_FLOAT, sizeof(GpuV), (const GLvoid *)&v[0].u);
+    glColorPointer(4, GL_FLOAT, sizeof(GpuV), (const GLvoid *)&v[0].r);
+}
 
 static void flush(void) {
     if (!nb) return;
-    if (!prog) { nb = 0; return; }
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)nb * (GLsizeiptr)sizeof(GpuV), batch, GL_STREAM_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(GpuV), (const GLvoid *)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(GpuV), (const GLvoid *)12);
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GpuV), (const GLvoid *)20);
+    set_pointers(batch);
     glDrawArrays(GL_TRIANGLES, 0, nb);
     nb = 0;
 }
@@ -133,7 +108,10 @@ static void set_scissor(int on) {
 static void apply_state(void) {
     float m[16];
     memcpy(m, gs.proj, 64);
-    glUniformMatrix4fv(uProj, 1, GL_FALSE, m);
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf(m);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
 
     glDisable(GL_CULL_FACE);                       /* tri.c already culled */
     if (gs.depth_test) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
@@ -143,32 +121,25 @@ static void apply_state(void) {
     if (gs.blend) { glEnable(GL_BLEND); glBlendFunc(gs.blend_src, gs.blend_dst); }
     else glDisable(GL_BLEND);
 
-    glUniform1i(uAlphaTest, gs.alpha_test ? 1 : 0);
+    if (gs.alpha_test) { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER, 0.0f); }
+    else glDisable(GL_ALPHA_TEST);
 
     if (gs.fog) {
-        int mode = gs.fog_mode == 0x2601 ? 1 : gs.fog_mode == 0x801 ? 2 : 3;
-        float start = gs.fog_start, end = gs.fog_end;
-        if (mode != 1) { start = 0; end = gs.fog_density > 0 ? 3.0f / gs.fog_density : 1000; }
-        if (end <= start) end = start + 0.001f;
-        glUniform1i(uFogMode, mode);
-        glUniform1f(uFogStart, start);
-        glUniform1f(uFogEnd, end);
-        glUniform1f(uFogDensity, gs.fog_density);
-        glUniform3f(uFogColor, gs.fog_color[0], gs.fog_color[1], gs.fog_color[2]);
-    } else glUniform1i(uFogMode, 0);
+        glEnable(GL_FOG);
+        glFogi(GL_FOG_MODE, gs.fog_mode);
+        glFogf(GL_FOG_START, gs.fog_start);
+        glFogf(GL_FOG_END, gs.fog_end);
+        glFogf(GL_FOG_DENSITY, gs.fog_density);
+        glFogfv(GL_FOG_COLOR, gs.fog_color);
+    } else glDisable(GL_FOG);
 
     Tex *t = gs.tex;
     VTex *vt = t ? (VTex *)t->be : NULL;
-    int use = vt && vt->tex ? 1 : 0;
-    glUniform1i(uUseTex, use);
-    if (use) {
-        glActiveTexture(GL_TEXTURE0);
+    if (vt && vt->tex) {
+        glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, vt->tex);
-        glUniform1i(uTex, 0);
-        glUniform2f(uUVScale, vt->su, vt->sv);
-        glUniform1i(uOpaque, vt->opaque);
-        glUniform1i(uTexEnv, gs.tex_env == 0x1E01 ? 1 : gs.tex_env == 0x2101 ? 2 : gs.tex_env == 0x0104 ? 3 : 0);
-    }
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, gs.tex_env);
+    } else glDisable(GL_TEXTURE_2D);
 
     if (gs.scissor) {
         int x = gs.sc[0], y = gs.sc[1], w = gs.sc[2], h = gs.sc[3];
@@ -192,70 +163,40 @@ static int file_ok(const char *p) {
     return 1;
 }
 
-static GLuint make_shader(GLenum type, const char *src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, NULL);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char txt[512];
-        GLsizei n = 0;
-        txt[0] = 0;
-        glGetShaderInfoLog(s, sizeof txt - 1, &n, txt);
-        if (n > 0) txt[n] = 0;
-        host_log("GPU: shader: %s", txt);
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
-
-static int make_program(void) {
-    GLuint vs = make_shader(GL_VERTEX_SHADER, vs_src);
-    if (!vs) return 0;
-    GLuint fs = make_shader(GL_FRAGMENT_SHADER, fs_src);
-    if (!fs) { glDeleteShader(vs); return 0; }
-    prog = glCreateProgram();
-    glAttachShader(prog, vs);
-    glAttachShader(prog, fs);
-    glBindAttribLocation(prog, 0, "aPos");
-    glBindAttribLocation(prog, 1, "aUV");
-    glBindAttribLocation(prog, 2, "aCol");
-    glLinkProgram(prog);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint ok = 0;
-    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char txt[512];
-        GLsizei n = 0;
-        txt[0] = 0;
-        glGetProgramInfoLog(prog, sizeof txt - 1, &n, txt);
-        if (n > 0) txt[n] = 0;
-        host_log("GPU: link: %s", txt);
-        glDeleteProgram(prog);
-        prog = 0;
-        return 0;
-    }
-    glUseProgram(prog);
-    uProj = glGetUniformLocation(prog, "uProj");
-    uTex = glGetUniformLocation(prog, "uTex");
-    uUseTex = glGetUniformLocation(prog, "uUseTex");
-    uTexEnv = glGetUniformLocation(prog, "uTexEnv");
-    uOpaque = glGetUniformLocation(prog, "uOpaque");
-    uUVScale = glGetUniformLocation(prog, "uUVScale");
-    uAlphaTest = glGetUniformLocation(prog, "uAlphaTest");
-    uFogMode = glGetUniformLocation(prog, "uFogMode");
-    uFogStart = glGetUniformLocation(prog, "uFogStart");
-    uFogEnd = glGetUniformLocation(prog, "uFogEnd");
-    uFogDensity = glGetUniformLocation(prog, "uFogDensity");
-    uFogColor = glGetUniformLocation(prog, "uFogColor");
-    glGenBuffers(1, &vbo);
-    return 1;
+/* One triangle through the built-in shaders. vitaGL compiles those on the first draw, so this is
+ * also the test of the shader compiler: the log line after it only appears when it worked. */
+static void test_draw(void) {
+    static const float v[9] = { -0.6f, -0.6f, 0.0f, 0.6f, -0.6f, 0.0f, 0.0f, 0.6f, 0.0f };
+    static const float c[12] = { 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1 };
+    const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    host_log("GPU: test draw: setting up");
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_FOG);
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_SCISSOR_TEST);
+    scissor_on = 0;
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf(id);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glVertexPointer(3, GL_FLOAT, 0, v);
+    glColorPointer(4, GL_FLOAT, 0, c);
+    host_log("GPU: test draw: drawing");
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    host_log("GPU: test draw: ok");
 }
 
 int be_vita_start(void) {
+    /* the shader compiler of the console must be there: the built-in shaders go through it too */
+    SceIoStat st;
+    memset(&st, 0, sizeof st);
+    int sr = sceIoGetstat("ur0:data/external/libshacccg.suprx", &st);
+    host_log("GPU: libshacccg stat %d, %u bytes", sr, sr >= 0 ? (unsigned)st.st_size : 0u);
     if (!file_ok("ur0:data/external/libshacccg.suprx")) {
         host_log("GPU: ur0:data/external/libshacccg.suprx is missing");
         if (file_ok("ur0:data/libshacccg.suprx"))
@@ -263,8 +204,17 @@ int be_vita_start(void) {
         host_log("GPU: using the software renderer");
         return 0;
     }
-    if (!vglInit(4 * 1024 * 1024)) {
-        host_log("GPU: vglInit failed, using the software renderer");
+    /* vglInit* does NOT return 1 on success: it returns 1 only when the framebuffer had to be
+     * shrunk to the panel size, and 0 when all went well. So the return value says nothing about
+     * the result. The RAM pool exists only after a good init: use it as the test. */
+    host_log("GPU: starting vitaGL");
+    vglInit(4 * 1024 * 1024);
+    host_log("GPU: vglInit returned");
+    size_t ram_free = vglMemFree(VGL_MEM_RAM);
+    host_log("GPU: RAM pool %.1f of %.1f MB", ram_free / (1024.0 * 1024.0),
+             vglMemTotal(VGL_MEM_RAM) / (1024.0 * 1024.0));
+    if (ram_free == 0) {
+        host_log("GPU: no RAM pool, using the software renderer");
         return 0;
     }
     gpu_active = 1;                       /* from here on vitaGL owns GXM: no vita2d any more */
@@ -274,8 +224,11 @@ int be_vita_start(void) {
     glClearDepthf(1.0f);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (!make_program()) { host_log("GPU: the shader did not build, the screen stays black"); return 1; }
-    host_log("GPU: ready, %.1f MB free", vglMemFree(VGL_MEM_RAM) / (1024.0 * 1024.0));
+    host_log("GPU: display ready");
+    test_draw();
+    vglSwapBuffers(GL_FALSE);
+    host_log("GPU: ready, %.1f of %.1f MB free",
+             vglMemFree(VGL_MEM_RAM) / (1024.0 * 1024.0), vglMemTotal(VGL_MEM_RAM) / (1024.0 * 1024.0));
     return 1;
 }
 
@@ -330,10 +283,7 @@ void be_tri(const Vtx *a, const Vtx *b, const Vtx *c) {
         GpuV *o = &batch[nb++];
         o->x = in[i]->x; o->y = in[i]->y; o->z = in[i]->z;
         o->u = in[i]->u; o->v = in[i]->v;
-        o->r = (unsigned char)(in[i]->c[0] * 255.0f + 0.5f);
-        o->g = (unsigned char)(in[i]->c[1] * 255.0f + 0.5f);
-        o->b = (unsigned char)(in[i]->c[2] * 255.0f + 0.5f);
-        o->a = (unsigned char)(in[i]->c[3] * 255.0f + 0.5f);
+        o->r = in[i]->c[0]; o->g = in[i]->c[1]; o->b = in[i]->c[2]; o->a = in[i]->c[3];
     }
 }
 
@@ -373,8 +323,7 @@ void be_tex_upload(Tex *t) {
     vt->su = (float)w / (float)pw;
     vt->sv = (float)h / (float)ph;
     vt->opaque = opaque;
-    free(t->px);                     /* the chip has the picture now */
-    t->px = NULL;
+    /* t->px stays: the game still reads its own pixel buffer */
     t->dirty = 0;
 }
 
@@ -388,8 +337,9 @@ void be_tex_free(Tex *t) {
 }
 
 /* ------------------------------------------------------------------ error screens */
+/* A CPU picture (RGBA, top row first) full screen. */
 void be_vita_showing(const uint32_t *rgba, int w, int h) {
-    if (!gpu_active || !prog) return;
+    if (!gpu_active) return;
     static GLuint tex;
     static int tw, th;
     int pw = 1, ph = 1;
@@ -417,28 +367,29 @@ void be_vita_showing(const uint32_t *rgba, int w, int h) {
     }
     free(pad);
 
-    float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-    glUniformMatrix4fv(uProj, 1, GL_FALSE, id);
-    glUniform1i(uUseTex, 1);
-    glUniform1i(uTexEnv, 0);
-    glUniform1i(uOpaque, 1);
-    glUniform2f(uUVScale, (float)w / pw, (float)h / ph);
-    glUniform1i(uAlphaTest, 0);
-    glUniform1i(uFogMode, 0);
+    const float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
+    glDisable(GL_FOG);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, 0x1E01);   /* replace */
     set_scissor(0);
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf(id);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
 
-    nb = 0;
-    float u1 = 1.0f, v1 = 1.0f;
-    float xs[4] = { -1, 1, 1, -1 }, ys[4] = { -1, -1, 1, 1 }, us[4] = { 0, u1, u1, 0 }, vs[4] = { 1, 1, 0, 0 };
-    int idx[6] = { 0, 1, 2, 0, 2, 3 };
+    static GpuV quad[6];
+    const float xs[4] = { -1, 1, 1, -1 }, ys[4] = { -1, -1, 1, 1 }, us[4] = { 0, 1, 1, 0 }, vs[4] = { 1, 1, 0, 0 };
+    const int idx[6] = { 0, 1, 2, 0, 2, 3 };
     for (int i = 0; i < 6; i++) {
         int k = idx[i];
-        GpuV *o = &batch[nb++];
-        o->x = xs[k]; o->y = ys[k]; o->z = 0;
-        o->u = us[k]; o->v = vs[k];
-        o->r = o->g = o->b = o->a = 255;
+        quad[i].x = xs[k]; quad[i].y = ys[k]; quad[i].z = 0;
+        quad[i].u = us[k] * ((float)w / pw); quad[i].v = vs[k] * ((float)h / ph);
+        quad[i].r = quad[i].g = quad[i].b = quad[i].a = 1.0f;
     }
-    flush();
+    set_pointers(quad);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
 }

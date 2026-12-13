@@ -59,7 +59,7 @@ add_executable(silent_hill_escape3d
 target_include_directories(silent_hill_escape3d PRIVATE
   "${ESC_DIR}/host" "${ESC_DIR}/recomp" "${ESC_DIR}/recomp/gen")
 target_compile_options(silent_hill_escape3d PRIVATE -O2 -fno-strict-aliasing)
-target_compile_definitions(silent_hill_escape3d PRIVATE PC_BUILD=0)
+target_compile_definitions(silent_hill_escape3d PRIVATE PC_BUILD=0 UI_TEXT_SCALE=2)
 target_link_libraries(silent_hill_escape3d PRIVATE
   vita2d vitaGL vitashark SceShaccCg_stub mathneon
   SceGxm_stub SceDisplay_stub SceCtrl_stub SceAudio_stub ScePower_stub

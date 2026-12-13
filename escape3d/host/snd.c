@@ -48,7 +48,10 @@ static int ima_enc(Ima *st, int smp) {
 }
 typedef struct {                                                      /* streamed MP3 */
     uint8_t *mp3; int len, pos, loop, playing, id;
-    mp3dec_t dec; int16_t buf[MINIMP3_MAX_SAMPLES_PER_FRAME]; int bn, bp, rate, ch;
+    mp3dec_t dec;
+    int16_t tmp[MINIMP3_MAX_SAMPLES_PER_FRAME];                        /* one decoded frame */
+    int16_t buf[2 * MINIMP3_MAX_SAMPLES_PER_FRAME];                    /* decoded samples, ready to play */
+    int bn, bp, rate, ch;                                              /* bn: samples, bp: next one */
     uint32_t frac;
 } Stream;
 typedef struct { int id, active, loop; uint32_t pos, frac; float vol; Ima st; int cur; } Voice;
@@ -109,18 +112,40 @@ static void stream_open(Stream *s, int id) {
     mp3dec_init(&s->dec);
     s->loop = snd_table[id].loop; s->playing = 1; s->id = id;
 }
-static int stream_next(Stream *s, int16_t *v) {   /* next mono sample at the stream's rate */
-    while (s->bp >= s->bn) {
-        if (s->pos >= s->len) { if (!s->loop) { s->playing = 0; return 0; } s->pos = 0; }
+
+/* one more decoded frame, appended to the samples still to play. Stereo stays stereo: the game's
+ * music is 16000 Hz stereo, and mixing it down to mono loses the space of the tracks. */
+static int stream_frame(Stream *s) {
+    for (;;) {
+        if (s->pos >= s->len) {
+            if (!s->loop) { s->playing = 0; return 0; }
+            s->pos = 0;
+            mp3dec_init(&s->dec);          /* fresh state: no leftovers from the end of the track */
+        }
         mp3dec_frame_info_t info;
-        int n = mp3dec_decode_frame(&s->dec, s->mp3 + s->pos, s->len - s->pos, s->buf, &info);
-        if (!info.frame_bytes) { s->pos = s->len; if (!s->loop) { s->playing = 0; return 0; } continue; }
+        int n = mp3dec_decode_frame(&s->dec, s->mp3 + s->pos, s->len - s->pos, s->tmp, &info);
+        if (!info.frame_bytes) { s->pos = s->len; continue; }
         s->pos += info.frame_bytes;
-        s->rate = info.hz; s->ch = info.channels;
-        if (n && info.channels == 2) for (int i = 0; i < n; i++) s->buf[i] = (int16_t)((s->buf[2 * i] + s->buf[2 * i + 1]) / 2);
-        s->bn = n; s->bp = 0;
+        if (info.hz) s->rate = info.hz;
+        if (info.channels) s->ch = info.channels;
+        if (!n) continue;
+        if (s->bn + n > MINIMP3_MAX_SAMPLES_PER_FRAME) continue;   /* keep room in buf */
+        if (s->bp >= s->bn) { s->bn = 0; s->bp = 0; }
+        memcpy(s->buf + s->bn * s->ch, s->tmp, (size_t)n * s->ch * 2);
+        s->bn += n;
+        return 1;
     }
-    *v = s->buf[s->bp];
+}
+/* make sure n samples are still to play */
+static int stream_need(Stream *s, int n) {
+    while (s->bn - s->bp < n) {
+        if (s->bp > 0) {
+            int rest = s->bn - s->bp;
+            memmove(s->buf, s->buf + s->bp * s->ch, (size_t)rest * s->ch * 2);
+            s->bn = rest; s->bp = 0;
+        }
+        if (!stream_frame(s)) return 0;
+    }
     return 1;
 }
 
@@ -180,10 +205,11 @@ int snd_playing(int id) {
 static int paused;
 void snd_pause_all(int p) { paused = p; }
 
-static int32_t mix[4096];
+static int32_t mixl[4096], mixr[4096];
 void snd_render(int16_t *out, int frames) {
     if (frames > 4096) frames = 4096;
-    memset(mix, 0, frames * 4);
+    memset(mixl, 0, frames * 4);
+    memset(mixr, 0, frames * 4);
     if (!inited || paused) { memset(out, 0, frames * 4); return; }
     lock();
     for (int i = 0; i < NV; i++) {
@@ -192,7 +218,8 @@ void snd_render(int16_t *out, int frames) {
         int g = (int)(mixvol(v->id) * v->vol * 256);
         uint32_t step = (uint32_t)(((uint64_t)p->rate << 16) / 44100);
         for (int k = 0; k < frames; k++) {
-            mix[k] += v->cur * g >> 8;
+            mixl[k] += v->cur * g >> 8;
+            mixr[k] += v->cur * g >> 8;
             v->frac += step;
             for (uint32_t adv = v->frac >> 16; adv; adv--) {
                 v->pos++;
@@ -209,15 +236,28 @@ void snd_render(int16_t *out, int frames) {
         Stream *s = ss[j]; if (!s->playing) continue;
         int g = (int)(mixvol(s->id) * 256);
         for (int k = 0; k < frames; k++) {
-            int16_t smp; if (!stream_next(s, &smp)) break;
-            mix[k] += smp * g >> 8;
+            if (!stream_need(s, 2)) break;
             uint32_t step = (uint32_t)(((uint64_t)(s->rate ? s->rate : 44100) << 16) / 44100);
+            /* smooth the step between the two samples around the play position (the music is
+             * 16000 Hz: without this, one sample is held for nearly three output frames) */
+            const int16_t *b = s->buf + s->bp * s->ch;
+            float f = (float)(s->frac >> 8) * (1.0f / 256.0f);
+            int32_t l, r;
+            if (s->ch == 2) {
+                l = b[0] + (int32_t)((b[2] - b[0]) * f);
+                r = b[1] + (int32_t)((b[3] - b[1]) * f);
+            } else l = r = b[0] + (int32_t)((b[1] - b[0]) * f);
+            mixl[k] += l * g >> 8;
+            mixr[k] += r * g >> 8;
             s->frac += step; s->bp += s->frac >> 16; s->frac &= 0xFFFF;
         }
     }
     unlock();
     for (int k = 0; k < frames; k++) {
-        int32_t v = mix[k]; if (v > 32767) v = 32767; if (v < -32768) v = -32768;
-        out[2 * k] = out[2 * k + 1] = (int16_t)v;
+        int32_t l = mixl[k], r = mixr[k];
+        if (l > 32767) l = 32767; if (l < -32768) l = -32768;
+        if (r > 32767) r = 32767; if (r < -32768) r = -32768;
+        out[2 * k] = (int16_t)l;
+        out[2 * k + 1] = (int16_t)r;
     }
 }

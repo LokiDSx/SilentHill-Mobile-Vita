@@ -84,16 +84,22 @@ static int audio_thread(SceSize args, void *argp) {
 }
 
 /* -------------------------------------------------------------- input */
+/* Fire sits on the right trigger: holding R shoots while you hold it. The game's reload (the
+ * cylinder on the screen) moves to Triangle so nothing is lost. */
 static uint32_t map_buttons(unsigned int b) {
     uint32_t r = 0;
     if (b & SCE_CTRL_UP) r |= P_UP;         if (b & SCE_CTRL_DOWN) r |= P_DOWN;
     if (b & SCE_CTRL_LEFT) r |= P_LEFT;     if (b & SCE_CTRL_RIGHT) r |= P_RIGHT;
-    if (b & SCE_CTRL_CROSS) r |= P_CROSS;   if (b & SCE_CTRL_CIRCLE) r |= P_CIRCLE;
-    if (b & SCE_CTRL_TRIANGLE) r |= P_TRI;  if (b & SCE_CTRL_SQUARE) r |= P_SQUARE;
-    if (b & SCE_CTRL_START) r |= P_START;   if (b & SCE_CTRL_SELECT) r |= P_SELECT;
-    if (b & SCE_CTRL_LTRIGGER) r |= P_L;    if (b & SCE_CTRL_RTRIGGER) r |= P_R;
+    if (b & SCE_CTRL_CROSS) r |= P_CROSS;    if (b & SCE_CTRL_CIRCLE) r |= P_CIRCLE;
+    if (b & SCE_CTRL_SQUARE) r |= P_SQUARE;
+    if (b & SCE_CTRL_START) r |= P_START;    if (b & SCE_CTRL_SELECT) r |= P_SELECT;
+    if (b & SCE_CTRL_LTRIGGER) r |= P_L;
+    if (b & SCE_CTRL_RTRIGGER) r |= P_CROSS;   /* fire */
+    if (b & SCE_CTRL_TRIANGLE) r |= P_R;       /* reload */
     return r;
 }
+
+#define STICK_DEAD 50        /* how far a stick must go before it counts */
 
 /* --------------------------------------------------------- tiny 5x7 font */
 /* only for the "game data missing" screen; the game draws its own text */
@@ -238,11 +244,17 @@ int main(int argc, char **argv) {
         SceCtrlData pad;
         memset(&pad, 0, sizeof pad);
         sceCtrlPeekBufferPositive(0, &pad, 1);
+        int lx = (int)pad.lx - 128, ly = (int)pad.ly - 128;
         UiPad p;
         p.held = map_buttons(pad.buttons);
+        /* left stick walks and turns the player: the game does that with a drag from the pad below
+         * the crosshair, and it reads the four directions */
+        if (lx <= -STICK_DEAD) p.held |= P_LEFT; else if (lx >= STICK_DEAD) p.held |= P_RIGHT;
+        if (ly <= -STICK_DEAD) p.held |= P_UP;   else if (ly >= STICK_DEAD) p.held |= P_DOWN;
         p.pressed = p.held & ~prev;
-        p.lx = (int)pad.lx - 128;
-        p.ly = (int)pad.ly - 128;
+        /* right stick aims: the game looks where the "phone" is tilted */
+        p.lx = (int)pad.rx - 128;
+        p.ly = (int)pad.ry - 128;
         prev = p.held;
 
         uint32_t now = host_time_ms();

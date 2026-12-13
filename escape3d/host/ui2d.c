@@ -34,12 +34,21 @@ UiImg *ui_img(const char *name) {
     return im;
 }
 
+/* The game draws in 480 x 272, the Vita screen is 960 x 544: a glyph baked at the game size is
+ * stretched to twice its size and looks soft. Bake it at k times the size and report the smaller
+ * size to the caller, so the picture has one texel per screen pixel. */
+#ifndef UI_TEXT_SCALE
+#define UI_TEXT_SCALE 1
+#endif
 UiImg *ui_text(const char *s, float size, uint32_t rgb) {
-    int w = text_width(s, size) + 4, h = (int)(size * 1.35f) + 4;
+    const int k = UI_TEXT_SCALE;
+    float fs = size * k;
+    int w = text_width(s, fs) + 4 * k, h = (int)(fs * 1.35f) + 4 * k;
     if (w < 4) w = 4;
     uint8_t *p = (uint8_t *)calloc((size_t)w * h, 4);
-    text_draw(p, w, h, 2, (int)(size * 1.0f) + 1, s, size, rgb);
+    text_draw(p, w, h, 2 * k, (int)fs + k, s, fs, rgb);
     UiImg *im = make((uint32_t *)p, w, h, 1); free(p);
+    im->w = (w + k - 1) / k; im->h = (h + k - 1) / k;   /* same size on screen, more detail */
     return im;
 }
 void ui_free(UiImg *im) { if (!im) return; be_tex_free(&im->t); free(im->t.px); free(im); }
