@@ -12,9 +12,9 @@ original repository are still here.
 
 | Project | Original | PS Vita | Upstream PSP | Upstream PC |
 |---|---|---|---|---|
-| [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
-| [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
-| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | ✅ VPK | ✅ build tools | — |
+| [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ VPK | 
+| [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ VPK | 
+| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | ✅ VPK | 
 
 > **Releases have the VPKs only. No game data.** You need your own copy of each game (the
 > `.jar`) and make the data folder on the console with the scripts in this repository.
