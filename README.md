@@ -10,7 +10,7 @@ This is a fork of
 that adds the **PS Vita** platform layer for both games. The PSP, PC and launcher parts of the
 original repository are still here.
 
-| Project | Original | PS Vita | Upstream PSP | Upstream PC |
+| Project | Original | PS Vita | 
 |---|---|---|---|---|
 | [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ VPK | 
 | [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ VPK | 
