@@ -12,8 +12,8 @@ provides the host. This folder adds the PS Vita side:
 
 ## Status
 
-**Second build.** The software renderer gave 2–3 frames per second on a console, so the triangles
-now go to the GPU.
+**Runs on the console.** The game starts, the stages play, the sound works and the music is
+stereo. The software renderer gave 2–3 frames per second, so the triangles now go to the GPU.
 
 What works in this build:
 
@@ -36,6 +36,25 @@ Windows), or the text pictures come out empty.
 
 The game logic runs at 20 ticks a second, so the best possible frame rate is 20. The log shows the
 length of each draw every 50 frames.
+
+## Controls
+
+The original game walks and turns with a drag on the touch screen, looks by tilting the phone, and
+fires with a touch on the crosshair. The Vita build does that for you:
+
+| Vita | Game |
+|---|---|
+| Left stick | walk and turn (the touch drag) |
+| Right stick | look and aim (the phone tilt) |
+| R | fire, hold it to keep firing |
+| Cross | fire, hold it to keep firing |
+| Square | steel pipe, when the gun is empty |
+| Triangle | reload |
+| L | aim back to the centre |
+| Start | pause menu |
+
+The menus use the left stick and Cross. The game does not move the player while the fire button is
+held, so you stand still when you shoot.
 
 ## Steps
 

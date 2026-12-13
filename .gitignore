@@ -66,3 +66,6 @@ vita/*/build_vita/
 vita/*/*.vpk
 vita/*/*.elf
 vita/*/sce_sys/icon0.png.bak
+
+__pycache__/
+*.pyc

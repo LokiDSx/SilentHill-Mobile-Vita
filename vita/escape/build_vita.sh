@@ -13,7 +13,6 @@ cd "$(dirname "$0")"
 export VITASDK
 export PATH="$VITASDK/bin:$PATH"
 
-python3 tools/make_icon.py 2>/dev/null || true
 
 cmake -G Ninja -S . -B build_vita \
   -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \

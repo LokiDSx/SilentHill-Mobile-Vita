@@ -2,7 +2,8 @@
 
 **Silent Hill mobile games on the PS Vita.** Native builds of the original J2ME (Java phone)
 games, so your own game files run unchanged on the console: a reimplemented engine for
-*Silent Hill: Orphan*, and a small Java virtual machine in C for *Silent Hill: The Escape (2D)*.
+*Silent Hill: Orphan*, a small Java virtual machine in C for *Silent Hill: The Escape (2D)*, and a
+recompiled build of the 2010 Android game *Silent Hill: The Escape (3D)*.
 
 This is a fork of
 [spaceylemur/SilentHillOrphan-PSP-recomp](https://github.com/spaceylemur/SilentHillOrphan-PSP-recomp)
@@ -13,7 +14,7 @@ original repository are still here.
 |---|---|---|---|---|
 | [Silent Hill: Orphan](#silent-hill-orphan) | 2007, J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
 | [Silent Hill: The Escape (2D)](#silent-hill-the-escape-2d) | J2ME | ✅ VPK | ✅ launcher | ✅ launcher |
-| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | 🚧 first build | ✅ build tools | — |
+| [Silent Hill: The Escape (3D)](#silent-hill-the-escape-3d) | 2010, Android | ✅ VPK | ✅ build tools | — |
 
 > **Releases have the VPKs only. No game data.** You need your own copy of each game (the
 > `.jar`) and make the data folder on the console with the scripts in this repository.
@@ -36,8 +37,8 @@ original repository are still here.
 
 ## Install
 
-1. Get the two VPKs from the [Releases](../../releases) page:
-   `silent_hill_orphan.vpk` and `silent_hill_escape.vpk`.
+1. Get the VPKs from the [Releases](../../releases) page: `silent_hill_orphan.vpk`,
+   `silent_hill_escape.vpk` and `silent_hill_escape3d.vpk`.
 2. Make the data folders from your own jars (see each section below).
 3. Copy the folders to the console, then install the VPKs with VitaShell.
 
@@ -110,8 +111,9 @@ cd vita/escape && ./build_vita.sh     # -> build_vita/silent_hill_escape.vpk
 cd vita/escape3d && ./build_vita.sh   # -> build_vita/silent_hill_escape3d.vpk (recompile first)
 ```
 
-Set `VITASDK` if it is not in the default place. `tools/make_icon.py` in each folder draws the
-LiveArea icon and background; it contains no game artwork.
+Set `VITASDK` if it is not in the default place. The LiveArea pictures are in the repository, so
+the build uses them as they are. `vita/tools/make_bubble_art.py` draws them again if you want to
+change them; it contains no game artwork.
 
 ## Silent Hill: The Escape (3D)
 
@@ -119,10 +121,27 @@ The 2010 Android game (Konami / Infraware) is a native ARM library with a thin J
 [escape3d/](escape3d/README.md) contains a static recompiler that turns the library from your
 APK into portable C, the host (libc, JNI, OpenGL ES 1.x, MP3, menus), and the PSP build.
 
-[vita/escape3d/](vita/escape3d/README.md) is the PS Vita build. It is a first build: it compiles
-and makes a VPK, but it has not been run on a console yet, and it has no sound or in-game text
-until the tables are made from your own APK. The picture comes from the software renderer, so
-the speed is not known.
+[vita/escape3d/](vita/escape3d/README.md) is the PS Vita build. The triangles go to the GPU with
+vitaGL at the full 960×544 screen, and the game logic runs at 20 ticks a second, so 20 frames a
+second is the top. Sound and in-game text need two tables made from your own APK (see the folder
+README); without them the game starts, but it is silent and shows no in-game text.
+
+The game walks and turns with a drag on the screen. The Vita build maps that to the sticks:
+
+| Vita | Game |
+|---|---|
+| Left stick | walk and turn |
+| Right stick | look, aim |
+| R | fire (hold) |
+| Cross | fire (hold) |
+| Square | steel pipe, when the gun is empty |
+| Triangle | reload |
+| L | aim back to the centre |
+| Start | pause menu |
+
+The menus use the left stick and Cross. Run
+`python3 vita/escape3d/tools/make_data.py <your.apk> data` and copy `data` to the console as
+`ux0:data/SilentHillEscape3D`.
 
 ## Upstream parts (PSP and PC)
 
@@ -142,7 +161,8 @@ PSP builds need the [pspdev](https://pspdev.github.io) toolchain.
 vita/        PS Vita builds (this fork): orphan/, escape/, escape3d/
   orphan/      Silent Hill: Orphan: src/main_vita.c, CMakeLists.txt, build_vita.sh, sce_sys/
   escape/      Silent Hill: The Escape (2D): src/main_vita.c, CMakeLists.txt, build_vita.sh, sce_sys/
-  escape3d/    Silent Hill: The Escape (3D): src/main_vita.c, tools/ (recompile, make data)
+  escape3d/    Silent Hill: The Escape (3D): src/main_vita.c, be_vita.c, tools/ (recompile, make data)
+  tools/       make_bubble_art.py: the LiveArea icon and pictures of the three builds
 engine/      Silent Hill: Orphan engine (C): PSP build, compiled into the launcher, test harness
 escape/      Java VM + MIDP library for Silent Hill: The Escape (2D): src/, psp/, tools/
 escape3d/    Silent Hill: The Escape (3D): recomp/ (ARM -> C), host/, psp/, tools/
