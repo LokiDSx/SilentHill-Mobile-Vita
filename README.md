@@ -122,7 +122,7 @@ The 2010 Android game (Konami / Infraware) is a native ARM library with a thin J
 APK into portable C, the host (libc, JNI, OpenGL ES 1.x, MP3, menus), and the PSP build.
 
 [vita/escape3d/](vita/escape3d/README.md) is the PS Vita build. The triangles go to the GPU with
-vitaGL at the full 960×544 screen, and the game logic runs at 20 ticks a second, so 20 frames a
+[FluxGL](https://github.com/rivalzigzack/FluxGL) (a fork of vitaGL) at the full 960×544 screen, and the game logic runs at 20 ticks a second, so 20 frames a
 second is the top. Sound and in-game text need two tables made from your own APK (see the folder
 README); without them the game starts, but it is silent and shows no in-game text.
 

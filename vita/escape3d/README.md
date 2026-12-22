@@ -5,7 +5,7 @@ The shared port in [escape3d/](../../escape3d/README.md) recompiles that library
 provides the host. This folder adds the PS Vita side:
 
 - `src/main_vita.c` — screen, controls (SceCtrl), sound (SceAudioOut), log;
-- `src/be_vita.c` — GPU renderer (vitaGL over GXM); falls back to the software one;
+- `src/be_vita.c` — GPU renderer (FluxGL, a fork of vitaGL, over GXM); falls back to the software one;
 - `src/texts_none.c` — used when the text table from your APK is not made (menus still work);
 - `tools/recompile.py` — your APK's `lib/armeabi/libJniAdapter.so` to C;
 - `tools/make_data.py` — your APK's game files to a data folder for the console.
@@ -18,7 +18,8 @@ stereo. The software renderer gave 2–3 frames per second, so the triangles now
 What works in this build:
 
 - the game library is recompiled and loaded by the same host as the PSP build;
-- `src/be_vita.c` draws the triangles on the GPU with vitaGL: one shader, the game's projection,
+- `src/be_vita.c` draws the triangles on the GPU with FluxGL (a fork of vitaGL, built from
+  source and linked with `FLUXGL_DIR`): one fixed-function shader, the game's projection,
   blend mode, depth test, fog, alpha test and scissor, at the full 960×544 screen;
 - if the GPU cannot start (see below), the software renderer (`escape3d/host/be_soft.c`) takes
   over and vita2d shows its 480×272 buffer at 2×; the reason is in `log.txt`;
@@ -94,15 +95,17 @@ held, so you stand still when you shoot.
 
    Set `VITASDK` if it is not in the default place.
 
-   To link another vitaGL build, for example the [FluxGL](https://github.com/rivalzigzack/FluxGL)
-   fork, give its folder with `libvitaGL.a` and `source/vitaGL.h`:
+   This build uses [FluxGL](https://github.com/rivalzigzack/FluxGL), a fork of vitaGL. Build it
+   first (its README shows how), then give its folder with `libvitaGL.a` and `source/vitaGL.h`:
 
    ```
-   FLUXGL_DIR=/path/to/FluxGL ./build_vita.sh
+   FLUXGL_DIR=/path/to/FluxGL-1.1.0 ./build_vita.sh
    ```
 
-   Without `FLUXGL_DIR` the build uses the vitaGL of the VitaSDK. The first build of FluxGL
-   needs `LEGACY_SHARK=1` when your VitaShaRK has no `shark_set_shader_association_path`.
+   Without `FLUXGL_DIR` the build uses the older vitaGL of the VitaSDK. The FluxGL build needs
+   `-DFLUX_LEGACY_SHARK -DSKIP_SPLASHSCREEN -DHAVE_VERTEX_LAYOUT_CACHE -DHAVE_SHADER_CACHE` in
+   CMake, and the first build needs `LEGACY_SHARK=1` when your VitaShaRK has no
+   `shark_set_shader_association_path`.
 
 ## Controls
 
