@@ -94,6 +94,16 @@ held, so you stand still when you shoot.
 
    Set `VITASDK` if it is not in the default place.
 
+   To link another vitaGL build, for example the [FluxGL](https://github.com/rivalzigzack/FluxGL)
+   fork, give its folder with `libvitaGL.a` and `source/vitaGL.h`:
+
+   ```
+   FLUXGL_DIR=/path/to/FluxGL ./build_vita.sh
+   ```
+
+   Without `FLUXGL_DIR` the build uses the vitaGL of the VitaSDK. The first build of FluxGL
+   needs `LEGACY_SHARK=1` when your VitaShaRK has no `shark_set_shader_association_path`.
+
 ## Controls
 
 | Vita | Game |

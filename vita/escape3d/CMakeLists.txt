@@ -60,8 +60,23 @@ target_include_directories(silent_hill_escape3d PRIVATE
   "${ESC_DIR}/host" "${ESC_DIR}/recomp" "${ESC_DIR}/recomp/gen")
 target_compile_options(silent_hill_escape3d PRIVATE -O2 -fno-strict-aliasing)
 target_compile_definitions(silent_hill_escape3d PRIVATE PC_BUILD=0 UI_TEXT_SCALE=2)
+
+# Optional: another vitaGL build, for example FluxGL. Point FLUXGL_DIR at the folder with
+# libvitaGL.a and source/vitaGL.h. Empty: the vitaGL of the VitaSDK.
+set(FLUXGL_DIR "" CACHE PATH "vitaGL fork folder (libvitaGL.a + source/vitaGL.h); empty = VitaSDK vitaGL")
+if(FLUXGL_DIR)
+  if(NOT EXISTS "${FLUXGL_DIR}/libvitaGL.a" OR NOT EXISTS "${FLUXGL_DIR}/source/vitaGL.h")
+    message(FATAL_ERROR "FLUXGL_DIR needs libvitaGL.a and source/vitaGL.h: ${FLUXGL_DIR}")
+  endif()
+  target_include_directories(silent_hill_escape3d BEFORE PRIVATE "${FLUXGL_DIR}/source")
+  set(VITA_GL_LIB "${FLUXGL_DIR}/libvitaGL.a")
+  message(STATUS "vitaGL: ${FLUXGL_DIR}")
+else()
+  set(VITA_GL_LIB vitaGL)
+endif()
+
 target_link_libraries(silent_hill_escape3d PRIVATE
-  vita2d vitaGL vitashark SceShaccCg_stub mathneon
+  vita2d ${VITA_GL_LIB} vitashark SceShaccCg_stub mathneon
   SceGxm_stub SceDisplay_stub SceCtrl_stub SceAudio_stub ScePower_stub
   SceKernelDmacMgr_stub
   SceKernelThreadMgr_stub SceProcessmgr_stub SceIofilemgr_stub

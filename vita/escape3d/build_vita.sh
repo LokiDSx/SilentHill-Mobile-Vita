@@ -15,9 +15,11 @@ export VITASDK
 export PATH="$VITASDK/bin:$PATH"
 
 
+# FLUXGL_DIR=/path/to/FluxGL links that vitaGL fork (libvitaGL.a + source/vitaGL.h) instead of
+# the vitaGL of the VitaSDK.
 cmake -G Ninja -S . -B build_vita \
   -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
-  -DCMAKE_BUILD_TYPE=Release
+  -DCMAKE_BUILD_TYPE=Release ${FLUXGL_DIR:+-DFLUXGL_DIR="$FLUXGL_DIR"}
 cmake --build build_vita
 
 ls -l build_vita/silent_hill_escape3d.vpk

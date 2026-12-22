@@ -236,7 +236,7 @@ int main(int argc, char **argv) {
     else host_log("audio thread failed %d", at);
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    unsigned prev = 0;
+    unsigned prev = 0, acc = 0;   /* presses between two 50 ms ticks are kept for the game */
     uint32_t next = host_time_ms();
     int frame = 0;
 
@@ -251,7 +251,8 @@ int main(int argc, char **argv) {
          * the crosshair, and it reads the four directions */
         if (lx <= -STICK_DEAD) p.held |= P_LEFT; else if (lx >= STICK_DEAD) p.held |= P_RIGHT;
         if (ly <= -STICK_DEAD) p.held |= P_UP;   else if (ly >= STICK_DEAD) p.held |= P_DOWN;
-        p.pressed = p.held & ~prev;
+        acc |= p.held & ~prev;
+        p.pressed = acc;
         /* right stick aims: the game looks where the "phone" is tilted */
         p.lx = (int)pad.rx - 128;
         p.ly = (int)pad.ry - 128;
@@ -263,6 +264,7 @@ int main(int argc, char **argv) {
             if ((int32_t)(now - next) > 200) next = now + 50;
             uint32_t t0 = host_time_ms();
             ui_frame(&p);                       /* one game tick: input, game or menu, drawing */
+            acc = 0;
             uint32_t t1 = host_time_ms();
             if (gpu) be_vita_present();
             else show_frame(soft_fb, soft_w, soft_h);

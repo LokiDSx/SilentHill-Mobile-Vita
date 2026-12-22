@@ -84,7 +84,12 @@ static void click(void) { snd_play2d(SID_CURSOR); }
 /* ---------------------------------------------------------------- game input */
 static int dragging, firing; static float drag_x, drag_y;
 static float aim_x, aim_y;
+static uint32_t hold_wait;   /* buttons still held from a menu: ignored until released */
 static void game_input(const UiPad *p) {
+    hold_wait &= p->held;
+    UiPad q = *p;
+    q.held &= ~hold_wait; q.pressed &= ~hold_wait;
+    p = &q;
     uint32_t d = ldir(p->held);
     /* fire: a touch on the crosshair while X is held; steel pipe: Square holds the gauge on the right */
     int nob = app_out_of_bullets();
@@ -308,6 +313,7 @@ void ui_frame(const UiPad *p) {
             free_images();
             app_start_stage(st, st == 10 ? 0 : ptype, st == 10, 0);
             { extern uint32_t mem_free(void); host_log("stage started, used %u", mem_free()); }
+            hold_wait = p->held;
             ui_state = S_GAME; t_state = 0;
         }
         break;
@@ -329,7 +335,7 @@ void ui_frame(const UiPad *p) {
             list_menu("Pause", it, 3, sel);
             if (d & L_UP) { sel = (sel + 2) % 3; click(); }
             if (d & L_DOWN) { sel = (sel + 1) % 3; click(); }
-            if ((pr & (P_CROSS | P_START)) && sel == 0 || (pr & P_CIRCLE)) { click(); snd_attr_volume(2, 1); app_restart(); ui_state = S_GAME; }
+            if ((pr & (P_CROSS | P_START)) && sel == 0 || (pr & P_CIRCLE)) { click(); snd_attr_volume(2, 1); app_restart(); hold_wait = p->held; ui_state = S_GAME; }
             else if ((pr & P_CROSS) && sel == 1) { click(); ui_state = S_PSET; sel = 0; tab = TAB_SETTINGS; }
             else if ((pr & P_CROSS) && sel == 2) { click(); ui_state = S_CONFIRM; confirm_from = S_PAUSE; sel = 1; }
         } else if (ui_state == S_PSET) {
@@ -352,7 +358,7 @@ void ui_frame(const UiPad *p) {
             if (im_gameover) ui_draw(im_gameover, 144, 20, 192, 64, 1);
             list_menu("", it, 2, sel);
             if (d & (L_UP | L_DOWN)) { sel ^= 1; click(); }
-            if ((pr & P_CROSS) && sel == 0) { click(); snd_attr_volume(2, 1); app_retry(1); ui_state = S_GAME; }
+            if ((pr & P_CROSS) && sel == 0) { click(); snd_attr_volume(2, 1); app_retry(1); hold_wait = p->held; ui_state = S_GAME; }
             else if ((pr & P_CROSS) && sel == 1) { click(); ui_state = S_CONFIRM; confirm_from = S_GAMEOVER; sel = 1; }
         } else if (ui_state == S_RESULT) {
             ui_fill(0, 0, 480, 272, 0, 0, 0, 0.6f);
@@ -374,7 +380,7 @@ void ui_frame(const UiPad *p) {
             int r = gf_get(GF_RANK4); if (r < 0 || r > 4) r = 0;
             label("Rank :", 16, WHITE, 50, 186, 0); label(rk[r], 28, RED, 160, 180, 0);
             if (t_state > 20 && (t_state / 8) % 2 == 0) label("Press X", 14, GREY, 180, 230, 1);
-            if (t_state > 20 && (pr & P_CROSS)) { click(); snd_attr_volume(2, 1); app_next_stage(); ui_state = S_GAME; }
+            if (t_state > 20 && (pr & P_CROSS)) { click(); snd_attr_volume(2, 1); app_next_stage(); hold_wait = p->held; ui_state = S_GAME; }
         }
         break;
     }
