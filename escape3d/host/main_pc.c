@@ -29,7 +29,7 @@ static void shot(const char *fn) {
 static int lx, ly; static uint32_t prev;
 static FILE *wav;
 static void tick(uint32_t held) {
-    UiPad p; p.held = held; p.pressed = held & ~prev; p.lx = lx; p.ly = ly; prev = held;
+    UiPad p; p.held = held; p.pressed = held & ~prev; p.lx = lx; p.ly = ly; p.motion = 0; p.mx = p.my = p.mz = 0.0f; prev = held;
     extern int be_clear_count; int c0 = be_clear_count;
     fake_ms += 50; ui_frame(&p);
     if (getenv("LOGCLR")) fprintf(stderr, "tick clears %d state %d\n", be_clear_count - c0, ui_state);

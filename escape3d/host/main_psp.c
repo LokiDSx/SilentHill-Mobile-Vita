@@ -114,7 +114,7 @@ int main(int argc, char **argv) {
     unsigned prev = 0, acc = 0;
     while (running) {
         SceCtrlData pad; sceCtrlPeekBufferPositive(&pad, 1);
-        UiPad p; acc |= pad.Buttons & ~prev; p.held = pad.Buttons; p.pressed = acc; p.lx = (int)pad.Lx - 128; p.ly = (int)pad.Ly - 128;
+        UiPad p; acc |= pad.Buttons & ~prev; p.held = pad.Buttons; p.pressed = acc; p.lx = (int)pad.Lx - 128; p.ly = (int)pad.Ly - 128; p.motion = 0; p.mx = p.my = p.mz = 0.0f;
         prev = pad.Buttons;
         uint32_t now = host_time_ms();
         if ((int32_t)(now - next) >= 0) {

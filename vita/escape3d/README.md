@@ -46,16 +46,19 @@ fires with a touch on the crosshair. The Vita build does that for you:
 | Vita | Game |
 |---|---|
 | Left stick | walk and turn (the touch drag) |
-| Right stick | look and aim (the phone tilt) |
+| Tilt the console | look and aim, and turn the cylinder in the reload game (the phone tilt) |
+| Right stick | look and aim, instead of tilting or for fine aim |
 | R | fire, hold it to keep firing |
 | Cross | fire, hold it to keep firing |
 | Square | steel pipe, when the gun is empty |
 | Triangle | reload |
-| L | aim back to the centre |
+| L | aim back to the centre; the pose you hold now becomes the level position |
 | Start | pause menu |
 
 The menus use the left stick and Cross. The game does not move the player while the fire button is
-held, so you stand still when you shoot.
+held, so you stand still when you shoot. Motion uses the accelerometer of the console: hold it
+comfortably when a stage loads, and that pose is level. The right stick still aims when you move
+it, so you can play without tilting.
 
 ## Steps
 
@@ -106,19 +109,6 @@ held, so you stand still when you shoot.
    `-DFLUX_LEGACY_SHARK -DSKIP_SPLASHSCREEN -DHAVE_VERTEX_LAYOUT_CACHE -DHAVE_SHADER_CACHE` in
    CMake, and the first build needs `LEGACY_SHARK=1` when your VitaShaRK has no
    `shark_set_shader_association_path`.
-
-## Controls
-
-| Vita | Game |
-|---|---|
-| Left stick | move |
-| Right stick | look / aim |
-| Cross | shoot, OK |
-| Square | swing the pipe |
-| Circle | back |
-| R | reload |
-| L | heart |
-| Start | pause menu |
 
 ## Data layout
 

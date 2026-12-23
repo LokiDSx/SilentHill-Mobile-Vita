@@ -77,7 +77,7 @@ endif()
 
 target_link_libraries(silent_hill_escape3d PRIVATE
   vita2d ${VITA_GL_LIB} vitashark SceShaccCg_stub mathneon
-  SceGxm_stub SceDisplay_stub SceCtrl_stub SceAudio_stub ScePower_stub
+  SceGxm_stub SceDisplay_stub SceCtrl_stub SceAudio_stub ScePower_stub SceMotion_stub
   SceKernelDmacMgr_stub
   SceKernelThreadMgr_stub SceProcessmgr_stub SceIofilemgr_stub
   SceAppMgr_stub SceCommonDialog_stub SceSysmodule_stub SceKernelModulemgr_stub SceRtc_stub stdc++ m

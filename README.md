@@ -126,17 +126,19 @@ APK into portable C, the host (libc, JNI, OpenGL ES 1.x, MP3, menus), and the PS
 second is the top. Sound and in-game text need two tables made from your own APK (see the folder
 README); without them the game starts, but it is silent and shows no in-game text.
 
-The game walks and turns with a drag on the screen. The Vita build maps that to the sticks:
+The game walks and turns with a drag on the screen and looks by tilting the phone. The Vita
+build maps that to the sticks and the tilt of the console:
 
 | Vita | Game |
 |---|---|
 | Left stick | walk and turn |
-| Right stick | look, aim |
+| Tilt the console | look and aim, and turn the cylinder in the reload game |
+| Right stick | look and aim, instead of tilting or for fine aim |
 | R | fire (hold) |
 | Cross | fire (hold) |
 | Square | steel pipe, when the gun is empty |
 | Triangle | reload |
-| L | aim back to the centre |
+| L | aim back to the centre; the pose you hold now becomes the level position |
 | Start | pause menu |
 
 The menus use the left stick and Cross. Run

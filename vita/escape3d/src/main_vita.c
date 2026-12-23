@@ -15,12 +15,14 @@
 #include <psp2/display.h>
 #include <psp2/rtc.h>
 #include <psp2/io/stat.h>
+#include <psp2/motion.h>
 #include <vita2d.h>
 #include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <math.h>
 
 #include "host.h"
 #include "platform.h"
@@ -100,6 +102,35 @@ static uint32_t map_buttons(unsigned int b) {
 }
 
 #define STICK_DEAD 50        /* how far a stick must go before it counts */
+
+/* Motion input: the phone game aims and turns the revolver cylinder by tilting the device.
+ * The accelerometer gives gravity in console axes (x right, y up, z out of the screen).  The
+ * first good reading fixes which way gravity points down; ui_motion_calib takes the current
+ * hold as the level position (game start, Resume, Retry, Next Stage and L).  From the angles
+ * from that position the gravity vector the game expects is built, so the game sees the same
+ * input as on the phone. */
+static int m_sgn, m_ok;
+static float m_yaw0, m_pitch0;
+static int motion_read(float *gx, float *gy, float *gz, int calib) {
+    SceMotionSensorState s;
+    if (sceMotionGetSensorState(&s, 1) < 0) return 0;
+    float x = s.accelerometer.x, y = s.accelerometer.y, z = s.accelerometer.z;
+    float len = sqrtf(x * x + y * y + z * z);
+    if (len < 0.05f) return 0;                  /* no reading yet */
+    x /= len; y /= len; z /= len;
+    if (!m_sgn) m_sgn = (y + z > 0.0f) ? -1 : 1;
+    x *= (float)m_sgn; y *= (float)m_sgn; z *= (float)m_sgn;
+    float cy = -y; if (cy > 1.0f) cy = 1.0f; if (cy < -1.0f) cy = -1.0f;
+    float pitch = asinf(cy), yaw = atan2f(x, -z);
+    if (!m_ok || calib) { m_yaw0 = yaw; m_pitch0 = pitch; m_ok = 1; }
+    float dy = yaw - m_yaw0, dp = pitch - m_pitch0;
+    const float LIM = 0.7f;                     /* about 40 degrees of tilt each way */
+    if (dy > LIM) dy = LIM; if (dy < -LIM) dy = -LIM;
+    if (dp > LIM) dp = LIM; if (dp < -LIM) dp = -LIM;
+    float b = 0.7854f + dp;
+    *gx = sinf(dy) * cosf(b); *gy = -sinf(b); *gz = -cosf(dy) * cosf(b);
+    return 1;
+}
 
 /* --------------------------------------------------------- tiny 5x7 font */
 /* only for the "game data missing" screen; the game draws its own text */
@@ -236,6 +267,7 @@ int main(int argc, char **argv) {
     else host_log("audio thread failed %d", at);
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    host_log("motion start %d", sceMotionStartSampling());
     unsigned prev = 0, acc = 0;   /* presses between two 50 ms ticks are kept for the game */
     uint32_t next = host_time_ms();
     int frame = 0;
@@ -256,6 +288,8 @@ int main(int argc, char **argv) {
         /* right stick aims: the game looks where the "phone" is tilted */
         p.lx = (int)pad.rx - 128;
         p.ly = (int)pad.ry - 128;
+        p.motion = 0; p.mx = p.my = p.mz = 0.0f;
+        if (motion_read(&p.mx, &p.my, &p.mz, ui_motion_calib)) { p.motion = 1; ui_motion_calib = 0; }
         prev = p.held;
 
         uint32_t now = host_time_ms();

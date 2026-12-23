@@ -14,6 +14,7 @@
 enum { S_LOGO, S_TITLE, S_MENU, S_LOADING, S_GAME, S_PAUSE, S_PSET, S_CONFIRM, S_GAMEOVER, S_RESULT, S_FATAL };
 enum { TAB_PLAY, TAB_SETTINGS, TAB_HELP, TAB_ABOUT };
 int ui_state = S_LOGO;
+int ui_motion_calib;
 static int t_state, tab, sel, ptype, help_page, confirm_from, menu_ready, on_tabs = 1;
 static UiImg *im_ci, *im_title, *im_logo, *im_copy, *im_tabs[4][2], *im_gameover, *im_result;
 static UiImg *im_onoff[2][2], *im_normrev[2][2], *im_chars[3][2];
@@ -110,12 +111,14 @@ static void game_input(const UiPad *p) {
     /* one-shot buttons: map (pause), heart (re-centre aim), cylinder (reload) */
     if (!dragging && !firing) {
         if (p->pressed & P_START) { app_touch(0, 300, 30); app_touch(1, 300, 30); }
-        if (p->pressed & P_L) { app_touch(0, 160, 30); app_touch(1, 160, 30); aim_x = aim_y = 0; }
+        if (p->pressed & P_L) { app_touch(0, 160, 30); app_touch(1, 160, 30); aim_x = aim_y = 0; ui_motion_calib = 1; }
         if (p->pressed & P_R) { app_touch(0, 296, 505); app_touch(1, 296, 505); }
     }
-    /* aiming: the analog stick tilts the "phone" */
+    /* aiming: the analog stick tilts the "phone"; with motion input the real tilt of the console
+     * does the same as on the phone, and the stick still works for fine aiming */
     float sx = p->lx / 128.0f, sy = -p->ly / 128.0f;
     if (fabsf(sx) < 0.2f) sx = 0; if (fabsf(sy) < 0.2f) sy = 0;
+    if (p->motion && !sx && !sy) { app_accel(p->mx, p->my, p->mz); return; }
     aim_x = sx; aim_y = sy;
     /* gravity as a phone held at 45 degrees would feel it, turned by the stick */
     float yaw = -aim_x * 0.45f, pitch = -aim_y * 0.45f, b = 0.7854f + pitch;
@@ -313,7 +316,7 @@ void ui_frame(const UiPad *p) {
             free_images();
             app_start_stage(st, st == 10 ? 0 : ptype, st == 10, 0);
             { extern uint32_t mem_free(void); host_log("stage started, used %u", mem_free()); }
-            hold_wait = p->held;
+            hold_wait = p->held; ui_motion_calib = 1;
             ui_state = S_GAME; t_state = 0;
         }
         break;
@@ -335,7 +338,7 @@ void ui_frame(const UiPad *p) {
             list_menu("Pause", it, 3, sel);
             if (d & L_UP) { sel = (sel + 2) % 3; click(); }
             if (d & L_DOWN) { sel = (sel + 1) % 3; click(); }
-            if ((pr & (P_CROSS | P_START)) && sel == 0 || (pr & P_CIRCLE)) { click(); snd_attr_volume(2, 1); app_restart(); hold_wait = p->held; ui_state = S_GAME; }
+            if ((pr & (P_CROSS | P_START)) && sel == 0 || (pr & P_CIRCLE)) { click(); snd_attr_volume(2, 1); app_restart(); hold_wait = p->held; ui_motion_calib = 1; ui_state = S_GAME; }
             else if ((pr & P_CROSS) && sel == 1) { click(); ui_state = S_PSET; sel = 0; tab = TAB_SETTINGS; }
             else if ((pr & P_CROSS) && sel == 2) { click(); ui_state = S_CONFIRM; confirm_from = S_PAUSE; sel = 1; }
         } else if (ui_state == S_PSET) {
@@ -358,7 +361,7 @@ void ui_frame(const UiPad *p) {
             if (im_gameover) ui_draw(im_gameover, 144, 20, 192, 64, 1);
             list_menu("", it, 2, sel);
             if (d & (L_UP | L_DOWN)) { sel ^= 1; click(); }
-            if ((pr & P_CROSS) && sel == 0) { click(); snd_attr_volume(2, 1); app_retry(1); hold_wait = p->held; ui_state = S_GAME; }
+            if ((pr & P_CROSS) && sel == 0) { click(); snd_attr_volume(2, 1); app_retry(1); hold_wait = p->held; ui_motion_calib = 1; ui_state = S_GAME; }
             else if ((pr & P_CROSS) && sel == 1) { click(); ui_state = S_CONFIRM; confirm_from = S_GAMEOVER; sel = 1; }
         } else if (ui_state == S_RESULT) {
             ui_fill(0, 0, 480, 272, 0, 0, 0, 0.6f);
@@ -380,7 +383,7 @@ void ui_frame(const UiPad *p) {
             int r = gf_get(GF_RANK4); if (r < 0 || r > 4) r = 0;
             label("Rank :", 16, WHITE, 50, 186, 0); label(rk[r], 28, RED, 160, 180, 0);
             if (t_state > 20 && (t_state / 8) % 2 == 0) label("Press X", 14, GREY, 180, 230, 1);
-            if (t_state > 20 && (pr & P_CROSS)) { click(); snd_attr_volume(2, 1); app_next_stage(); hold_wait = p->held; ui_state = S_GAME; }
+            if (t_state > 20 && (pr & P_CROSS)) { click(); snd_attr_volume(2, 1); app_next_stage(); hold_wait = p->held; ui_motion_calib = 1; ui_state = S_GAME; }
         }
         break;
     }
